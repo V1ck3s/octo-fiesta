@@ -212,6 +212,46 @@ public class SubsonicControllerGetArtistTests
     }
 
     [Fact]
+    public async Task GetArtist_FillsTrackCountOfExternalAlbumsListedWithout()
+    {
+        // Deezer's artist discography has no track counts; some clients (Shelv) hide albums
+        // reported with songCount 0.
+        var metadataServiceMock = new Mock<IMusicMetadataService>();
+        metadataServiceMock
+            .Setup(x => x.GetArtistAsync("deezer", "42"))
+            .ReturnsAsync(new Artist { Id = "ext-deezer-artist-42", Name = "Genesis" });
+        metadataServiceMock
+            .Setup(x => x.GetArtistAlbumsAsync("deezer", "42"))
+            .ReturnsAsync(new List<Album>
+            {
+                new Album { Id = "ext-deezer-album-21", Title = "Invisible Touch", ExternalProvider = "deezer", ExternalId = "21" },
+                new Album { Id = "ext-deezer-album-22", Title = "Duke", ExternalProvider = "deezer", ExternalId = "22", SongCount = 12 }
+            });
+        metadataServiceMock
+            .Setup(x => x.GetAlbumAsync("deezer", "21"))
+            .ReturnsAsync(new Album
+            {
+                Id = "ext-deezer-album-21",
+                Title = "Invisible Touch",
+                Songs = Enumerable.Range(1, 8).Select(i => new Song { Title = $"Track {i}", Track = i }).ToList()
+            });
+
+        var controller = CreateController(metadataServiceMock, "ext-deezer-artist-42", (true, "deezer", "42"));
+
+        var result = await controller.GetArtist();
+
+        var json = JsonSerializer.Serialize(Assert.IsType<JsonResult>(result).Value);
+        using var doc = JsonDocument.Parse(json);
+        var counts = doc.RootElement.GetProperty("subsonic-response").GetProperty("artist").GetProperty("album")
+            .EnumerateArray()
+            .ToDictionary(a => a.GetProperty("name").GetString()!, a => a.GetProperty("songCount").GetInt32());
+        Assert.Equal(8, counts["Invisible Touch"]);
+        Assert.Equal(12, counts["Duke"]);
+        // Albums that already have a count are not fetched again.
+        metadataServiceMock.Verify(x => x.GetAlbumAsync("deezer", "22"), Times.Never);
+    }
+
+    [Fact]
     public async Task GetArtist_WhenClientAsksXml_AppendsExternalAlbumsToNavidromeArtist()
     {
         var metadataServiceMock = new Mock<IMusicMetadataService>();

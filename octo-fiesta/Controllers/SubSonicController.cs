@@ -469,6 +469,8 @@ public class SubsonicController : ControllerBase
                 }
             }
 
+            await FillExternalAlbumTrackCountsAsync(albums);
+
             // The library can hold albums the provider does not list, and a client that
             // navigated here from an external track would otherwise never see them.
             var ownedAlbums = await GetLocalArtistAlbumsAsync(artist.Name, parameters);
@@ -585,6 +587,7 @@ public class SubsonicController : ControllerBase
         var newAlbums = externalAlbums
             .Where(a => !localAlbumNames.Contains(StringNormalizer.CreateComparisonKey(a.Title)))
             .ToList();
+        await FillExternalAlbumTrackCountsAsync(newAlbums);
 
         // XML clients get the Navidrome artist element back untouched, external albums
         // appended, so their local albums keep every attribute the server sent.
@@ -622,6 +625,79 @@ public class SubsonicController : ControllerBase
             version = "1.16.1",
             artist = artistData
         });
+    }
+
+    private const int MaxAlbumsToCount = 150;
+
+    /// <summary>
+    /// A provider's artist discography often lists albums without their track count, which
+    /// then reach clients as empty albums (some, like Shelv, hide them). Fetches each such
+    /// album, a few at a time, to fill in its tracks. The provider caches these lookups, so
+    /// the getAlbum calls a client makes next are answered without new requests.
+    /// </summary>
+    private async Task FillExternalAlbumTrackCountsAsync(List<Album> albums)
+    {
+        var missing = albums
+            .Where(a => !a.IsLocal && (a.SongCount ?? 0) == 0 && a.Songs.Count == 0 &&
+                        !string.IsNullOrEmpty(a.ExternalProvider) && !string.IsNullOrEmpty(a.ExternalId))
+            .Take(MaxAlbumsToCount)
+            .ToList();
+        if (missing.Count == 0) return;
+
+        using var gate = new SemaphoreSlim(4);
+        await Task.WhenAll(missing.Select(async album =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                var full = await _metadataService.GetAlbumAsync(album.ExternalProvider!, album.ExternalId!);
+                if (full == null) return;
+                album.Songs = full.Songs;
+                album.SongCount = full.Songs.Count > 0 ? full.Songs.Count : full.SongCount;
+                album.Year ??= full.Year;
+                album.Genre ??= full.Genre;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not count the tracks of album {AlbumId}", album.Id);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+    }
+
+    /// <summary>
+    /// An external album credited to an artist the library already has points at that local
+    /// artist, the one whose page listed it, rather than at the provider's copy of the artist.
+    /// </summary>
+    private async Task LinkAlbumToLocalArtistAsync(Album album, Dictionary<string, string> parameters)
+    {
+        if (string.IsNullOrEmpty(album.Artist) || album.IsLocal) return;
+
+        string? localArtistId;
+        try
+        {
+            localArtistId = await FindLocalArtistIdAsync(album.Artist, parameters);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not look up local artist {Artist}", album.Artist);
+            return;
+        }
+        if (string.IsNullOrEmpty(localArtistId) || localArtistId == album.ArtistId) return;
+
+        var externalArtistId = album.ArtistId;
+        album.ArtistId = localArtistId;
+        foreach (var song in album.Songs)
+        {
+            if (song.ArtistId == externalArtistId) song.ArtistId = localArtistId;
+            foreach (var credited in song.Artists)
+            {
+                if (credited.Id == externalArtistId) credited.Id = localArtistId;
+            }
+        }
     }
 
     private static readonly string[] CollaborationWords = { "feat", "featuring", "ft", "with", "and", "x" };
@@ -920,6 +996,8 @@ public class SubsonicController : ControllerBase
             {
                 return _responseBuilder.CreateError(format, 70, "Album not found");
             }
+
+            await LinkAlbumToLocalArtistAsync(album, parameters);
 
             return _responseBuilder.CreateAlbumResponse(format, album);
         }
