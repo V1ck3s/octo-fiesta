@@ -255,7 +255,7 @@ public class DeezerMetadataService : IMusicMetadataService
         if (externalProvider != "deezer") return null;
         
         var url = $"{BaseUrl}/album/{externalId}";
-        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
+        var json = await GetAlbumJsonCachedAsync(url);
         if (json == null) return null;
 
         var albumElement = JsonDocument.Parse(json).RootElement;
@@ -276,7 +276,7 @@ public class DeezerMetadataService : IMusicMetadataService
 
                 while (!string.IsNullOrWhiteSpace(nextPageUrl))
                 {
-                    var tracklistJson = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, nextPageUrl);
+                    var tracklistJson = await GetAlbumJsonCachedAsync(nextPageUrl);
                     if (tracklistJson == null) break;
 
                     var tracklistElement = JsonDocument.Parse(tracklistJson).RootElement;
@@ -363,25 +363,51 @@ public class DeezerMetadataService : IMusicMetadataService
         return ParseDeezerArtist(artist);
     }
 
+    // Album lookups come in bursts (an artist page fills its track counts, then the client
+    // opens each album): keep the answers for a while instead of asking Deezer twice.
+    private static readonly TimeSpan AlbumCacheLifetime = TimeSpan.FromMinutes(30);
+    private const int AlbumCacheMaxEntries = 2000;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stored, string Json)> _albumJsonCache = new();
+
+    private async Task<string?> GetAlbumJsonCachedAsync(string url)
+    {
+        if (_albumJsonCache.TryGetValue(url, out var cached) && DateTime.UtcNow - cached.Stored < AlbumCacheLifetime)
+        {
+            return cached.Json;
+        }
+
+        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
+        if (json == null) return null;
+
+        if (_albumJsonCache.Count >= AlbumCacheMaxEntries) _albumJsonCache.Clear();
+        _albumJsonCache[url] = (DateTime.UtcNow, json);
+        return json;
+    }
+
     public async Task<List<Album>> GetArtistAlbumsAsync(string externalProvider, string externalId)
     {
         if (externalProvider != "deezer") return new List<Album>();
         
-        var url = $"{BaseUrl}/artist/{externalId}/albums";
-        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
-        if (json == null) return new List<Album>();
-
-        var result = JsonDocument.Parse(json);
-        
+        // Deezer returns 25 albums per page by default: ask for more and follow "next"
+        // so big discographies are complete.
         var albums = new List<Album>();
-        if (result.RootElement.TryGetProperty("data", out var data))
+        string? url = $"{BaseUrl}/artist/{externalId}/albums?limit=500";
+        for (var page = 0; page < 10 && !string.IsNullOrWhiteSpace(url); page++)
         {
-            foreach (var album in data.EnumerateArray())
+            var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
+            if (json == null) break;
+
+            var root = JsonDocument.Parse(json).RootElement;
+            if (root.TryGetProperty("data", out var data))
             {
-                albums.Add(ParseDeezerAlbum(album));
+                foreach (var album in data.EnumerateArray())
+                {
+                    albums.Add(ParseDeezerAlbum(album));
+                }
             }
+            url = root.TryGetProperty("next", out var next) ? next.GetString() : null;
         }
-        
+
         return albums;
     }
 

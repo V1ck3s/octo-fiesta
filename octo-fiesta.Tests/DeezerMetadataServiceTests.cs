@@ -467,6 +467,73 @@ public class DeezerMetadataServiceTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task GetArtistAlbumsAsync_FollowsNextPages()
+    {
+        // Deezer pages artist albums (25 by default): a big discography must not stop at page one.
+        var requested = new List<string>();
+        var page1 = JsonSerializer.Serialize(new
+        {
+            data = new[] { new { id = 1, title = "Album 1" }, new { id = 2, title = "Album 2" } },
+            next = "https://api.deezer.com/artist/27/albums?limit=500&index=500"
+        });
+        var page2 = JsonSerializer.Serialize(new { data = new[] { new { id = 3, title = "Album 3" } } });
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                var url = request.RequestUri!.ToString();
+                requested.Add(url);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(url.Contains("index=500") ? page2 : page1)
+                };
+            });
+
+        var result = await _service.GetArtistAlbumsAsync("deezer", "27");
+
+        Assert.Equal(new[] { "Album 1", "Album 2", "Album 3" }, result.Select(a => a.Title));
+        Assert.Equal(2, requested.Count);
+        Assert.Contains("limit=500", requested[0]);
+        Assert.Contains("index=500", requested[1]);
+    }
+
+    [Fact]
+    public async Task GetAlbumAsync_SameAlbumTwice_AsksDeezerOnce()
+    {
+        // An artist page counts every album's tracks, then the client opens them one by one.
+        var calls = 0;
+        var album = JsonSerializer.Serialize(new
+        {
+            id = 456789,
+            title = "Test Album",
+            nb_tracks = 1,
+            artist = new { id = 123, name = "Test Artist" },
+            tracks = new
+            {
+                data = new[]
+                {
+                    new
+                    {
+                        id = 111, title = "Track 1", duration = 180, track_position = 1,
+                        artist = new { id = 123, name = "Test Artist" },
+                        album = new { id = 456789, title = "Test Album" }
+                    }
+                }
+            }
+        });
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => { calls++; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(album) }; });
+
+        var first = await _service.GetAlbumAsync("deezer", "456789");
+        var second = await _service.GetAlbumAsync("deezer", "456789");
+
+        Assert.Single(first!.Songs);
+        Assert.Single(second!.Songs);
+        Assert.Equal(1, calls);
+    }
+
     private void SetupHttpResponse(string content, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
         _httpMessageHandlerMock
