@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using octo_fiesta.Models.Domain;
 using octo_fiesta.Models.Search;
 using octo_fiesta.Models.Subsonic;
 
@@ -108,6 +109,16 @@ public class SubsonicModelMapper
         List<ExternalPlaylist> externalPlaylists,
         bool isJson)
     {
+        // The provider often lists the same album twice (explicit/clean, re-uploads): keep one,
+        // the one with the most tracks (first in the provider's order on a tie).
+        externalResult.Albums = externalResult.Albums
+            .Select((album, index) => (album, index))
+            .GroupBy(x => SongKey(x.album.Title, x.album.Artist))
+            .Select(g => g.OrderByDescending(x => x.album.SongCount ?? 0).ThenBy(x => x.index).First())
+            .OrderBy(x => x.index)
+            .Select(x => x.album)
+            .ToList();
+
         if (isJson)
         {
             return MergeSearchResultsJson(localSongs, localAlbums, localArtists, externalResult, externalPlaylists);
@@ -120,6 +131,34 @@ public class SubsonicModelMapper
 
     private static string SongKey(string? title, string? artist)
         => Common.StringNormalizer.CreateComparisonKey(title) + "\u0001" + Common.StringNormalizer.CreateComparisonKey(artist);
+
+    private static void AddLocalAlbum(Dictionary<string, int> tracks, string? title, string? artist, int songCount)
+    {
+        var key = SongKey(title, artist);
+        tracks[key] = Math.Max(songCount, tracks.GetValueOrDefault(key));
+    }
+
+    // Search results often carry no track count (null or 0): then the size is unknown and the
+    // external album is kept rather than risk hiding the rest of a partial local album.
+    private static Dictionary<string, int> ExternalAlbumTracks(IEnumerable<Album> albums)
+    {
+        var tracks = new Dictionary<string, int>();
+        foreach (var a in albums)
+        {
+            var key = SongKey(a.Title, a.Artist);
+            tracks[key] = Math.Max(a.SongCount ?? 0, tracks.GetValueOrDefault(key));
+        }
+        return tracks;
+    }
+
+    // A local album the provider has more tracks of: the external album replaces it in results.
+    private static bool LocalAlbumIsPartial(Dictionary<string, int> externalTracks, string? title, string? artist, int localCount)
+        => externalTracks.TryGetValue(SongKey(title, artist), out var ext) && ext > localCount;
+
+    private static bool LocalAlbumIsComplete(Dictionary<string, int> tracks, Album external)
+        => external.SongCount is > 0
+           && tracks.TryGetValue(SongKey(external.Title, external.Artist), out var local)
+           && local >= external.SongCount;
 
     private (List<object> MergedSongs, List<object> MergedAlbums, List<object> MergedArtists) MergeSearchResultsJson(
         List<object> localSongs,
@@ -145,9 +184,34 @@ public class SubsonicModelMapper
                 .Select(s => _responseBuilder.ConvertSongToJson(s)))
             .ToList();
 
+        // Same album locally and externally (same title + artist): show only one. The local one if
+        // it has at least as many tracks; otherwise the fuller external one (tracks already in the
+        // library are played from the local file, see GetOwnedLibraryPathAsync). Unknown external
+        // track counts (null or 0) keep both.
+        var localAlbumTracks = new Dictionary<string, int>();
+        foreach (var al in localAlbums)
+        {
+            if (al is Dictionary<string, object> dict)
+            {
+                var name = dict.TryGetValue("name", out var n) ? n?.ToString()
+                    : dict.TryGetValue("title", out var t) ? t?.ToString() : null;
+                var artist = dict.TryGetValue("artist", out var a) ? a?.ToString() : null;
+                var count = dict.TryGetValue("songCount", out var c) && int.TryParse(c?.ToString(), out var ci) ? ci : 0;
+                AddLocalAlbum(localAlbumTracks, name, artist, count);
+            }
+        }
+
+        var externalAlbumTracks = ExternalAlbumTracks(externalResult.Albums);
+
         // Merge albums with playlists (playlists appear as albums with genre "Playlist")
         var mergedAlbums = localAlbums
-            .Concat(externalResult.Albums.Select(a => _responseBuilder.ConvertAlbumToJson(a)))
+            .Where(al => al is not Dictionary<string, object> d || !LocalAlbumIsPartial(externalAlbumTracks,
+                d.TryGetValue("name", out var n) ? n?.ToString() : d.TryGetValue("title", out var t) ? t?.ToString() : null,
+                d.TryGetValue("artist", out var a) ? a?.ToString() : null,
+                d.TryGetValue("songCount", out var c) && int.TryParse(c?.ToString(), out var ci) ? ci : 0))
+            .Concat(externalResult.Albums
+                .Where(a => !LocalAlbumIsComplete(localAlbumTracks, a))
+                .Select(a => _responseBuilder.ConvertAlbumToJson(a)))
             .Concat(externalPlaylists.Select(p => ConvertPlaylistToAlbumJson(p)))
             .ToList();
         
@@ -209,13 +273,21 @@ public class SubsonicModelMapper
         
         // Albums
         var mergedAlbums = new List<object>();
+        var localAlbumTracks = new Dictionary<string, int>();
+        var externalAlbumTracks = ExternalAlbumTracks(externalResult.Albums);
         foreach (var album in localAlbums.Cast<XElement>())
         {
             album.Name = ns + "album";
+            var title = album.Attribute("name")?.Value ?? album.Attribute("title")?.Value;
+            var artist = album.Attribute("artist")?.Value;
+            var count = int.TryParse(album.Attribute("songCount")?.Value, out var c) ? c : 0;
+            AddLocalAlbum(localAlbumTracks, title, artist, count);
+            if (LocalAlbumIsPartial(externalAlbumTracks, title, artist, count)) continue;
             mergedAlbums.Add(album);
         }
         foreach (var album in externalResult.Albums)
         {
+            if (LocalAlbumIsComplete(localAlbumTracks, album)) continue;
             mergedAlbums.Add(_responseBuilder.ConvertAlbumToXml(album, ns));
         }
         // Add playlists as albums
