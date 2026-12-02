@@ -14,6 +14,8 @@ services:
       # Mappings file path inside container (default: inside the download path)
       # Point it at the /config volume when downloads live on a remote mount
       - Library__MappingsPath=${MAPPINGS_PATH:-}
+      # Debian packages installed at startup, space separated, e.g. "beets" (default: none)
+      - EXTRA_PACKAGES=${EXTRA_PACKAGES:-}
       
       # ===== SUBSONIC SETTINGS =====
       # Navidrome/Subsonic server URL
@@ -46,12 +48,24 @@ services:
       - Subsonic__StreamWhileDownloading=${STREAM_WHILE_DOWNLOADING:-false}
       # Seconds of audio downloaded before an undownloaded track starts playing (default: 3)
       - Subsonic__StreamPrebufferSeconds=${STREAM_PREBUFFER_SECONDS:-3}
+      # Encode the stream at the client's requested quality, keeping the lossless download (default: true)
+      - Subsonic__EnableTranscoding=${ENABLE_TRANSCODING:-true}
+      - Subsonic__FfmpegPath=${FFMPEG_PATH:-ffmpeg}
       # Disable triggering a library scan after a download completes (default: false)
       # Useful if your Subsonic server or an external automation already picks up new files
       - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN:-false}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}
+
+      # ===== POST-DOWNLOAD COMMANDS =====
+      # Command run after each track / album download, e.g. "beet import -q {dir}" (default: none)
+      - PostDownload__TrackCommand=${POST_DOWNLOAD_TRACK_COMMAND:-}
+      - PostDownload__AlbumCommand=${POST_DOWNLOAD_ALBUM_COMMAND:-}
+      # Seconds before a command is killed (default: 600)
+      - PostDownload__TimeoutSeconds=${POST_DOWNLOAD_TIMEOUT_SECONDS:-600}
+      # Rescan the library once a command succeeds (default: false)
+      - PostDownload__RescanLibrary=${POST_DOWNLOAD_RESCAN_LIBRARY:-false}
       
       # ===== DEEZER SETTINGS =====
       # Deezer ARL token (required if using Deezer)
