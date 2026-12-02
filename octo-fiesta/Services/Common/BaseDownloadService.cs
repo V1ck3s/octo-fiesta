@@ -5,6 +5,7 @@ using octo_fiesta.Models.Search;
 using octo_fiesta.Models.Subsonic;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
+using octo_fiesta.Services.PostDownload;
 using octo_fiesta.Services.Subsonic;
 using TagLib;
 using IOFile = System.IO.File;
@@ -95,6 +96,13 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
     private ILyricsService? _lyricsService;
     protected ILyricsService? LyricsService
         => _lyricsService ??= _serviceProvider.GetService<ILyricsService>();
+
+    /// <summary>
+    /// Lazy-loaded post-download hook (optional): runs the user's commands after a download.
+    /// </summary>
+    private IPostDownloadHook? _postDownloadHook;
+    protected IPostDownloadHook? PostDownloadHook
+        => _postDownloadHook ??= _serviceProvider.GetService<IPostDownloadHook>();
 
     /// <summary>
     /// Provider name (e.g., "deezer", "qobuz")
@@ -474,6 +482,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         // Register in mappings
         song.LocalPath = permanentPath;
         await LocalLibraryService.RegisterDownloadedSongAsync(song, permanentPath, downloadedQuality);
+        PostDownloadHook?.TrackDownloaded(song, permanentPath);
 
         // Drop a .lrc sidecar next to the now-permanent file (best-effort, fire-and-forget).
         if (LyricsService is { Enabled: true })
@@ -875,6 +884,8 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                         Logger.LogWarning(ex, "Failed to trigger library scan after download");
                     }
                 });
+
+                PostDownloadHook?.TrackDownloaded(song, localPath);
             }
             else
             {
@@ -1375,6 +1386,11 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         Logger.LogInformation("Found {Count} tracks to download for album '{AlbumTitle}'",
             tracksToDownload.Count, album.Title);
 
+        // Whether this run put new files in permanent storage, so the album command has work.
+        // The excluded track is the one just downloaded that started this album download.
+        var toPermanent = forcePermanent || SubsonicSettings.StorageMode != StorageMode.Cache;
+        var anyStored = !string.IsNullOrEmpty(excludeTrackExternalId);
+
         foreach (var track in tracksToDownload)
         {
             try
@@ -1394,6 +1410,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                     var permanentized = await PermanentizeCachedSongAsync(ProviderName, track.ExternalId!, cancellationToken);
                     if (permanentized)
                     {
+                        anyStored = true;
                         Logger.LogInformation("Permanentized cached track '{Title}' from album '{Album}'", track.Title, album.Title);
                         continue;
                     }
@@ -1419,6 +1436,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                 Logger.LogInformation("Downloading track '{Title}' from album '{Album}'", track.Title, album.Title);
                 // The album listing already carries the track's full metadata, album artist included
                 await DownloadSongInternalAsync(ProviderName, track.ExternalId!, triggerAlbumDownload: false, forcePermanent, cancellationToken, metadata: track);
+                anyStored = true;
             }
             catch (Exception ex)
             {
@@ -1427,6 +1445,20 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         }
 
         Logger.LogInformation("Completed background download for album '{AlbumTitle}'", album.Title);
+
+        if (toPermanent && anyStored && PostDownloadHook is { HasAlbumCommand: true } hook)
+        {
+            var trackPaths = new List<string>();
+            foreach (var track in album.Songs.Where(s => !string.IsNullOrEmpty(s.ExternalId)))
+            {
+                var path = await LocalLibraryService.GetLocalPathForExternalSongAsync(ProviderName, track.ExternalId!);
+                if (path != null && IOFile.Exists(path))
+                {
+                    trackPaths.Add(path);
+                }
+            }
+            hook.AlbumDownloaded(album, ProviderName, albumExternalId, trackPaths);
+        }
     }
 
     #endregion
