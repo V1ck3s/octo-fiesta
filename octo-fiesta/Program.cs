@@ -9,6 +9,7 @@ using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
 using octo_fiesta.Services.Validation;
 using octo_fiesta.Services.Subsonic;
+using octo_fiesta.Services.PostDownload;
 using octo_fiesta.Services.Common;
 using octo_fiesta.Middleware;
 
@@ -48,6 +49,8 @@ builder.Services.Configure<YandexSettings>(
     builder.Configuration.GetSection("Yandex"));
 builder.Services.Configure<LyricsSettings>(
     builder.Configuration.GetSection("Lyrics"));
+builder.Services.Configure<PostDownloadSettings>(
+    builder.Configuration.GetSection("PostDownload"));
 
 DownloadPathResolver.EnsureRootsExist(builder.Configuration);
 
@@ -66,6 +69,7 @@ builder.Services.AddSingleton<SubsonicRequestParser>();
 builder.Services.AddSingleton<SubsonicResponseBuilder>();
 builder.Services.AddSingleton<SubsonicModelMapper>();
 builder.Services.AddSingleton<ExternalCoverArtService>();
+builder.Services.AddSingleton<IPostDownloadHook, PostDownloadHook>();
 builder.Services.AddScoped<SubsonicProxyService>();
 
 // Lyrics lookup (LRCLIB). Always registered; gated at runtime by Lyrics:Enabled.
@@ -192,6 +196,9 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// Parse the post-download commands now, so a mistake in them shows up in the startup log
+app.Services.GetRequiredService<IPostDownloadHook>();
 
 // Configure the HTTP request pipeline.
 // Enable request body buffering FIRST to allow multiple reads (for proxy forwarding)
