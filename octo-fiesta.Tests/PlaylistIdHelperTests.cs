@@ -237,7 +237,7 @@ public class PlaylistIdHelperTests
         var result = PlaylistIdHelper.CreatePlaylistId(provider, externalId);
 
         // Assert
-        Assert.Equal("pl-deezer-123456", result);
+        Assert.Equal("ext-deezer-playlist-123456", result);
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public class PlaylistIdHelperTests
         var result = PlaylistIdHelper.CreatePlaylistId(provider, externalId);
 
         // Assert
-        Assert.Equal("pl-qobuz-789012", result);
+        Assert.Equal("ext-qobuz-playlist-789012", result);
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public class PlaylistIdHelperTests
         var result = PlaylistIdHelper.CreatePlaylistId(provider, externalId);
 
         // Assert
-        Assert.Equal("pl-deezer-123456", result);
+        Assert.Equal("ext-deezer-playlist-123456", result);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public class PlaylistIdHelperTests
         var result = PlaylistIdHelper.CreatePlaylistId(provider, externalId);
 
         // Assert
-        Assert.Equal("pl-deezer-123456", result);
+        Assert.Equal("ext-deezer-playlist-123456", result);
     }
 
     [Fact]
@@ -293,7 +293,7 @@ public class PlaylistIdHelperTests
         var result = PlaylistIdHelper.CreatePlaylistId(provider, externalId);
 
         // Assert
-        Assert.Equal("pl-deezer-abc-def-123", result);
+        Assert.Equal("ext-deezer-playlist-abc-def-123", result);
     }
 
     [Fact]
@@ -394,6 +394,44 @@ public class PlaylistIdHelperTests
         // Assert
         Assert.Equal(originalProvider, parsedProvider);
         Assert.Equal(originalExternalId, parsedExternalId);
+    }
+
+    #endregion
+
+    #region Current ("ext-") format
+
+    [Theory]
+    [InlineData("ext-deezer-playlist-8454338222", "deezer", "8454338222")]
+    [InlineData("ext-qobuz-playlist-1578664", "qobuz", "1578664")]
+    [InlineData("ext-tidal-playlist-0dfc3b10-fbdb-4419-bf54-11b90051fa6c", "tidal", "0dfc3b10-fbdb-4419-bf54-11b90051fa6c")]
+    [InlineData("EXT-Deezer-Playlist-42", "deezer", "42")]
+    public void ParsePlaylistId_WithExtFormat_ReturnsProviderAndExternalId(string id, string expectedProvider, string expectedExternalId)
+    {
+        Assert.True(PlaylistIdHelper.IsExternalPlaylist(id));
+
+        var (provider, externalId) = PlaylistIdHelper.ParsePlaylistId(id);
+
+        Assert.Equal(expectedProvider, provider);
+        Assert.Equal(expectedExternalId, externalId);
+    }
+
+    [Theory]
+    [InlineData("ext-deezer-album-123456")]
+    [InlineData("ext-deezer-song-123456")]
+    [InlineData("ext-deezer-playlist-")]
+    [InlineData("ext-spotify-playlist-123")]
+    public void IsExternalPlaylist_WithNonPlaylistExtId_ReturnsFalse(string id)
+    {
+        Assert.False(PlaylistIdHelper.IsExternalPlaylist(id));
+    }
+
+    [Fact]
+    public void CreatePlaylistId_RoundTripsThroughParse()
+    {
+        var id = PlaylistIdHelper.CreatePlaylistId("deezer", "8454338222");
+
+        Assert.StartsWith("ext-", id);
+        Assert.Equal(("deezer", "8454338222"), PlaylistIdHelper.ParsePlaylistId(id));
     }
 
     #endregion
