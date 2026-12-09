@@ -145,10 +145,12 @@ public class SubsonicModelMapper
                 .Select(s => _responseBuilder.ConvertSongToJson(s)))
             .ToList();
 
-        // Merge albums with playlists (playlists appear as albums with genre "Playlist")
+        // Merge albums with playlists (playlists appear as albums with genre "Playlist").
+        // Playlists go right after the library's own albums: a provider returns dozens of
+        // external albums, and clients that page or cap the list never reach the tail.
         var mergedAlbums = localAlbums
-            .Concat(externalResult.Albums.Select(a => _responseBuilder.ConvertAlbumToJson(a)))
             .Concat(externalPlaylists.Select(p => ConvertPlaylistToAlbumJson(p)))
+            .Concat(externalResult.Albums.Select(a => _responseBuilder.ConvertAlbumToJson(a)))
             .ToList();
         
         // Deduplicate artists by name - prefer local artists over external ones
@@ -214,14 +216,14 @@ public class SubsonicModelMapper
             album.Name = ns + "album";
             mergedAlbums.Add(album);
         }
-        foreach (var album in externalResult.Albums)
-        {
-            mergedAlbums.Add(_responseBuilder.ConvertAlbumToXml(album, ns));
-        }
-        // Add playlists as albums
+        // Playlists as albums, ahead of the external albums (see the JSON branch)
         foreach (var playlist in externalPlaylists)
         {
             mergedAlbums.Add(ConvertPlaylistToAlbumXml(playlist, ns));
+        }
+        foreach (var album in externalResult.Albums)
+        {
+            mergedAlbums.Add(_responseBuilder.ConvertAlbumToXml(album, ns));
         }
         
         // Songs
