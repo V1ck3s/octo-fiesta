@@ -343,4 +343,58 @@ public class SubsonicModelMapperTests
         Assert.Single(mergedAlbums);
         Assert.Single(mergedArtists);
     }
+
+    [Fact]
+    public void MergeSearchResults_Json_MarksPlaylistsAsExternal()
+    {
+        // Clients that split search results on isExternal (e.g. Narjo) drop albums without it
+        var playlist = new ExternalPlaylist
+        {
+            Id = "ext-deezer-playlist-8454338222", Name = "Christmas Hits", CuratorName = "Laeti - Deezer Pop Editor",
+            Provider = "deezer", ExternalId = "8454338222", TrackCount = 50, CoverUrl = "https://example.com/c.jpg"
+        };
+        var externalResult = new SearchResult { Songs = new List<Song>(), Albums = new List<Album>(), Artists = new List<Artist>() };
+
+        var (_, mergedAlbums, _) = _mapper.MergeSearchResults(
+            new List<object>(), new List<object>(), new List<object>(), externalResult, new List<ExternalPlaylist> { playlist }, true);
+
+        var album = Assert.IsType<Dictionary<string, object>>(Assert.Single(mergedAlbums));
+        Assert.Equal(true, album["isExternal"]);
+        Assert.Equal("ext-deezer-playlist-8454338222", album["id"]);
+    }
+
+    [Fact]
+    public void MergeSearchResults_Xml_MarksPlaylistsAsExternal()
+    {
+        var playlist = new ExternalPlaylist
+        {
+            Id = "ext-deezer-playlist-8454338222", Name = "Christmas Hits", Provider = "deezer", ExternalId = "8454338222", TrackCount = 50
+        };
+        var externalResult = new SearchResult { Songs = new List<Song>(), Albums = new List<Album>(), Artists = new List<Artist>() };
+
+        var (_, mergedAlbums, _) = _mapper.MergeSearchResults(
+            new List<object>(), new List<object>(), new List<object>(), externalResult, new List<ExternalPlaylist> { playlist }, false);
+
+        var album = Assert.IsType<XElement>(Assert.Single(mergedAlbums));
+        Assert.Equal("true", album.Attribute("isExternal")?.Value);
+    }
+
+    [Fact]
+    public void MergeSearchResults_Json_PutsPlaylistsBeforeExternalAlbums()
+    {
+        var localAlbums = new List<object> { new Dictionary<string, object> { ["id"] = "local-album", ["name"] = "Mine" } };
+        var externalResult = new SearchResult
+        {
+            Songs = new List<Song>(),
+            Albums = new List<Album> { new Album { Id = "ext-deezer-album-1", Title = "Christmas", IsLocal = false } },
+            Artists = new List<Artist>()
+        };
+        var playlist = new ExternalPlaylist { Id = "ext-deezer-playlist-2", Name = "Christmas Hits", Provider = "deezer", ExternalId = "2" };
+
+        var (_, mergedAlbums, _) = _mapper.MergeSearchResults(
+            new List<object>(), localAlbums, new List<object>(), externalResult, new List<ExternalPlaylist> { playlist }, true);
+
+        var ids = mergedAlbums.Cast<Dictionary<string, object>>().Select(a => a["id"]).ToArray();
+        Assert.Equal(new object[] { "local-album", "ext-deezer-playlist-2", "ext-deezer-album-1" }, ids);
+    }
 }

@@ -118,7 +118,7 @@ public class YandexMetadataServiceTests
         Assert.Equal(28158, result[0].Duration);
         Assert.Equal("yandex", result[0].Provider);
         Assert.Equal("f3063016-5636-454e-916e-00a756e9b25d", result[0].ExternalId);
-        Assert.Equal("pl-yandex-f3063016-5636-454e-916e-00a756e9b25d", result[0].Id);
+        Assert.Equal("ext-yandex-playlist-f3063016-5636-454e-916e-00a756e9b25d", result[0].Id);
         Assert.Equal("Yandex Music", result[0].CuratorName);
     }
     
@@ -217,7 +217,7 @@ public class YandexMetadataServiceTests
         Assert.Equal("The best rock tributes", result.Description);
         Assert.Equal(109, result.TrackCount);
         Assert.Equal(28158, result.Duration);
-        Assert.Equal("pl-yandex-f3063016-5636-454e-916e-00a756e9b25d", result.Id);
+        Assert.Equal("ext-yandex-playlist-f3063016-5636-454e-916e-00a756e9b25d", result.Id);
         Assert.Equal("music-blog", result.CuratorName);
         Assert.Equal("https://get-cover-arts.example.org/very/long/path/filename600x600?121231314", result.CoverUrl);
     }
@@ -341,7 +341,7 @@ public class YandexMetadataServiceTests
         Assert.Equal("The Doors", result[0].Artist);
         Assert.Equal("ext-yandex-artist-1000010", result[0].ArtistId);
         Assert.Equal("Rock Forever!", result[0].Album); // Album should be playlist name
-        Assert.Equal("pl-yandex-f3063016-5636-454e-916e-00a756e9b25d", result[0].AlbumId);
+        Assert.Equal("ext-yandex-playlist-f3063016-5636-454e-916e-00a756e9b25d", result[0].AlbumId);
         Assert.Equal(1, result[0].Track); // Track index starts at 1
         Assert.Equal("yandex", result[0].ExternalProvider);
         Assert.Equal("100001:1000011", result[0].ExternalId);

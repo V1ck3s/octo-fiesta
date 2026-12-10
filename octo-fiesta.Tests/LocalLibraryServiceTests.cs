@@ -363,6 +363,7 @@ public class LocalLibraryServiceTests : IDisposable
     [InlineData("ext-deezer-song-123456", true, "deezer", "song", "123456")]
     [InlineData("ext-deezer-album-789012", true, "deezer", "album", "789012")]
     [InlineData("ext-deezer-artist-259", true, "deezer", "artist", "259")]
+    [InlineData("ext-deezer-playlist-8454338222", true, "deezer", "playlist", "8454338222")]
     [InlineData("ext-spotify-song-abc123", true, "spotify", "song", "abc123")]
     [InlineData("ext-deezer-123", true, "deezer", "song", "123")]  // Legacy format defaults to song
     [InlineData("ext-tidal-999", true, "tidal", "song", "999")]    // Legacy format defaults to song

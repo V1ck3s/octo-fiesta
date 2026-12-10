@@ -272,6 +272,7 @@ public class SubsonicResponseBuilder
                     year = playlist.CreatedDate?.Year ?? 0,
                     genre = "Playlist",
                     isCompilation = false,
+                    isExternal = true,
                     displayArtist = artistName,
                     created = playlist.CreatedDate.HasValue ? playlist.CreatedDate.Value.ToUniversalTime().ToString("o") : System.DateTime.UtcNow.ToString("o"),
                     song = tracks.Select(s => {
@@ -294,6 +295,7 @@ public class SubsonicResponseBuilder
             new XAttribute("duration", totalDuration),
             new XAttribute("genre", "Playlist"),
             new XAttribute("coverArt", playlist.Id),
+            new XAttribute("isExternal", "true"),
             new XAttribute("displayArtist", artistName),
             new XAttribute("created", playlist.CreatedDate.HasValue ? playlist.CreatedDate.Value.ToUniversalTime().ToString("o") : System.DateTime.UtcNow.ToString("o"))
         );

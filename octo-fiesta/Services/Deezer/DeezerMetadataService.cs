@@ -647,11 +647,20 @@ public class DeezerMetadataService : IMusicMetadataService
         };
     }
 
+    /// <summary>
+    /// How many playlists to ask Deezer for before ranking. Its public search puts
+    /// any user's playlist with an exact title first, so Deezer's own editorial
+    /// playlists ("Christmas Hits" by "Laeti - Deezer Pop Editor") typically sit
+    /// around rank 20 and would never make the cut of a small limit.
+    /// </summary>
+    private const int PlaylistSearchPool = 50;
+
     public async Task<List<ExternalPlaylist>> SearchPlaylistsAsync(string query, int limit = 20)
     {
         try
         {
-            var url = $"{BaseUrl}/search/playlist?q={Uri.EscapeDataString(query)}&limit={limit}";
+            var pool = Math.Max(limit, PlaylistSearchPool);
+            var url = $"{BaseUrl}/search/playlist?q={Uri.EscapeDataString(query)}&limit={pool}";
             var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
             if (json == null) return new List<ExternalPlaylist>();
 
@@ -665,8 +674,12 @@ public class DeezerMetadataService : IMusicMetadataService
                     playlists.Add(ParseDeezerPlaylist(playlist));
                 }
             }
-            
-            return playlists;
+
+            // Editorial playlists first; OrderBy is stable, so Deezer's own order holds within each group.
+            return playlists
+                .OrderBy(p => IsDeezerEditorial(p.CuratorName) ? 0 : 1)
+                .Take(limit)
+                .ToList();
         }
         catch
         {
@@ -789,6 +802,15 @@ public class DeezerMetadataService : IMusicMetadataService
             return new List<Song>();
         }
     }
+
+    /// <summary>
+    /// Deezer's editorial playlists are curated by staff accounts named like
+    /// "Laeti - Deezer Pop Editor" or "Rudy - Deezer Moods Editor".
+    /// </summary>
+    internal static bool IsDeezerEditorial(string? curatorName)
+        => !string.IsNullOrEmpty(curatorName)
+           && curatorName.Contains("deezer", StringComparison.OrdinalIgnoreCase)
+           && curatorName.Contains("editor", StringComparison.OrdinalIgnoreCase);
 
     private ExternalPlaylist ParseDeezerPlaylist(JsonElement playlist)
     {
