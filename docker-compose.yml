@@ -16,7 +16,8 @@ services:
       - Library__MappingsPath=${MAPPINGS_PATH:-}
       
       # ===== SUBSONIC SETTINGS =====
-      # Navidrome/Subsonic server URL
+      # Navidrome/Subsonic server URL. Inside the container, localhost is octo-fiesta itself, so
+      # use the Navidrome container name on a shared network (http://navidrome:4533) or the host IP
       - Subsonic__Url=${SUBSONIC_URL:-http://localhost:4533}
       # Admin username to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
@@ -71,6 +72,9 @@ services:
       - Qobuz__UserId=${QOBUZ_USER_ID:-}
       # Preferred audio quality: FLAC, FLAC_24_HIGH, FLAC_24_LOW, FLAC_16, MP3_320 (optional)
       - Qobuz__Quality=${QOBUZ_QUALITY:-}
+      # App ID and secret (optional), needed when the token comes from another Qobuz app
+      - Qobuz__AppId=${QOBUZ_APP_ID:-}
+      - Qobuz__AppSecret=${QOBUZ_APP_SECRET:-}
       - Qobuz__DownloadPath=${QOBUZ_DOWNLOAD_PATH:-}
       
       # ===== TIDAL SETTINGS =====
