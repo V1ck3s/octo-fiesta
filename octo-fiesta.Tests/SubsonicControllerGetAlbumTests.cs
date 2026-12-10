@@ -30,7 +30,7 @@ public class SubsonicControllerGetAlbumTests
         "<song id=\"local-song-1\" title=\"Kammthaar\" discNumber=\"1\" track=\"1\" duration=\"154\" playCount=\"7\" />" +
         "</album></subsonic-response>";
 
-    private static Mock<IMusicMetadataService> CreateMetadataService()
+    private static Mock<IMusicMetadataService> CreateMetadataService(string ownedTrackExternalTitle = "Kammthaar")
     {
         var metadataServiceMock = new Mock<IMusicMetadataService>();
         metadataServiceMock
@@ -55,7 +55,7 @@ public class SubsonicControllerGetAlbumTests
                 Artist = "Ultra Vomit",
                 Songs = new List<Song>
                 {
-                    new Song { Title = "Kammthaar", Track = 1, DiscNumber = 1, Duration = 154 },
+                    new Song { Title = ownedTrackExternalTitle, Track = 1, DiscNumber = 1, Duration = 154 },
                     new Song
                     {
                         Title = "Kammthaar (Live)",
@@ -170,6 +170,22 @@ public class SubsonicControllerGetAlbumTests
 
         // Navidrome attributes of the owned track must survive the merge
         Assert.Equal("7", songs[0].Attribute("playCount")?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAlbum_WhenExternalTrackOnlyAddsEditionLabel_KeepsItOut(bool asXml)
+    {
+        var controller = CreateController(CreateMetadataService("Kammthaar - Remastered 2024"), asXml);
+
+        var result = await controller.GetAlbum();
+
+        IEnumerable<string?> titles = asXml
+            ? XDocument.Parse(Assert.IsType<ContentResult>(result).Content!).Descendants()
+                .Where(e => e.Name.LocalName == "song").Select(e => e.Attribute("title")?.Value)
+            : GetMergedSongTitles(result);
+        Assert.Equal(new[] { "Kammthaar", "Kammthaar (Live)" }, titles);
     }
 
     [Fact]

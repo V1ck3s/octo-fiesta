@@ -1015,21 +1015,22 @@ public class SubsonicController : ControllerBase
             externalAlbum = await _metadataService.GetAlbumAsync(match.ExternalProvider!, match.ExternalId!);
         }
 
+        // Edition labels are ignored, so "Song - Remastered 2024" does not come back next to "Song"
         var localSongTitles = new HashSet<string>();
         foreach (var song in localSongs)
         {
             if (song is Dictionary<string, object> dict && dict.TryGetValue("title", out var titleObj))
             {
-                localSongTitles.Add(StringNormalizer.CreateComparisonKey(titleObj?.ToString() ?? ""));
+                localSongTitles.Add(TrackMatcher.CreateTitleKey(titleObj?.ToString()));
             }
         }
         foreach (var song in ChildElements(albumXml, "song"))
         {
-            localSongTitles.Add(StringNormalizer.CreateComparisonKey(song.Attribute("title")?.Value));
+            localSongTitles.Add(TrackMatcher.CreateTitleKey(song.Attribute("title")?.Value));
         }
 
         var newSongs = externalAlbum?.Songs
-            .Where(s => !localSongTitles.Contains(StringNormalizer.CreateComparisonKey(s.Title)))
+            .Where(s => !localSongTitles.Contains(TrackMatcher.CreateTitleKey(s.Title)))
             .ToList() ?? new List<Song>();
 
         // XML clients get the Navidrome album element back untouched, missing tracks
