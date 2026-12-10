@@ -288,4 +288,11 @@ public class SubsonicSettings
     /// Environment variable: REUSE_LIBRARY_TRACKS
     /// </summary>
     public bool ReuseLibraryTracks { get; set; } = true;
+
+    /// <summary>
+    /// Minutes the provider's answers (searches, songs, albums, artists, playlists) are kept in
+    /// memory before being asked again (default: 10). 0 asks the provider every time.
+    /// Environment variable: METADATA_CACHE_MINUTES
+    /// </summary>
+    public int MetadataCacheMinutes { get; set; } = 10;
 }

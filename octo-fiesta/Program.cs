@@ -167,6 +167,21 @@ else
     builder.Services.AddSingleton<IDownloadService, DeezerDownloadService>();
 }
 
+// Every provider's answers are kept a while, the secondary playlist provider's included
+if (subsonicSettings.MetadataCacheMinutes > 0)
+{
+    var cacheDuration = TimeSpan.FromMinutes(subsonicSettings.MetadataCacheMinutes);
+    for (var i = 0; i < builder.Services.Count; i++)
+    {
+        var registration = builder.Services[i];
+        if (registration.ServiceType == typeof(IMusicMetadataService) && registration.ImplementationType is { } provider)
+        {
+            builder.Services[i] = ServiceDescriptor.Singleton<IMusicMetadataService>(sp => new CachedMetadataService(
+                (IMusicMetadataService)ActivatorUtilities.CreateInstance(sp, provider), cacheDuration));
+        }
+    }
+}
+
 // Read by the Deezer services and validator, whichever role Deezer has
 builder.Services.AddSingleton<DeezerAccount>();
 
