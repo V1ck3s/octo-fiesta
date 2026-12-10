@@ -39,6 +39,8 @@ public class StartupValidationOrchestrator : IHostedService
             WriteConfigLine("Download Mode", settings.DownloadMode.ToString());
             WriteConfigLine("Star Mode", settings.StarMode.ToString());
             WriteConfigLine("External Playlists", settings.EnableExternalPlaylists ? "Enabled" : "Disabled");
+            if (!settings.ReuseLibraryTracks)
+                WriteConfigLine("Reuse Library Tracks", "Disabled");
             if (settings.ExternalAdminsOnly)
                 WriteConfigLine("Streaming Provider", "Admins only");
             if (!string.IsNullOrWhiteSpace(settings.TrustedProxies))

@@ -145,6 +145,11 @@ public class LocalLibraryService : ILocalLibraryService
             {
                 external = new TrackInfo(mapping.Title, mapping.Artist);
             }
+            else if (!_subsonicSettings.ReuseLibraryTracks)
+            {
+                // A track octo-fiesta did not download is never taken from another album
+                return matches;
+            }
             else
             {
                 var externalSong = await _metadataService.GetSongAsync(externalProvider, externalId);

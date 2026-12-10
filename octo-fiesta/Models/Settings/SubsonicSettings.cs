@@ -281,4 +281,11 @@ public class SubsonicSettings
     /// Environment variable: EXTERNAL_ADMINS_ONLY
     /// </summary>
     public bool ExternalAdminsOnly { get; set; } = false;
+
+    /// <summary>
+    /// Use a recording the library already holds on another album instead of downloading it
+    /// again (default: true). Disabled, every album is downloaded in full, duplicates included.
+    /// Environment variable: REUSE_LIBRARY_TRACKS
+    /// </summary>
+    public bool ReuseLibraryTracks { get; set; } = true;
 }

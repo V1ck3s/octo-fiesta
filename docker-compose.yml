@@ -57,6 +57,8 @@ services:
       - Subsonic__TrustedProxies=${TRUSTED_PROXIES:-}
       # Only Subsonic admins see and download music from the streaming provider (default: false)
       - Subsonic__ExternalAdminsOnly=${EXTERNAL_ADMINS_ONLY:-false}
+      # Use a track the library already holds on another album instead of downloading it again (default: true)
+      - Subsonic__ReuseLibraryTracks=${REUSE_LIBRARY_TRACKS:-true}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}
