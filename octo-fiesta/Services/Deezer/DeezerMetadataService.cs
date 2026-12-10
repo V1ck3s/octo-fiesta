@@ -661,6 +661,10 @@ public class DeezerMetadataService : IMusicMetadataService
             ReleaseType = album.TryGetProperty("record_type", out var recordType) 
                 ? recordType.GetString() 
                 : null,
+            IsExplicit = album.TryGetProperty("explicit_lyrics", out var explicitLyrics) &&
+                         explicitLyrics.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? explicitLyrics.GetBoolean()
+                : null,
             IsLocal = false,
             ExternalProvider = "deezer",
             ExternalId = externalId
