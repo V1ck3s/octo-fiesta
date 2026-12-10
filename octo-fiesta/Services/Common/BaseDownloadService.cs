@@ -293,7 +293,8 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                 return;
             }
 
-            await DownloadSongInternalAsync(ProviderName, externalId, triggerAlbumDownload, cancellationToken: cancellationToken);
+            // The file being upgraded is in the library, so its replacement goes there too, even in Cache mode
+            await DownloadSongInternalAsync(ProviderName, externalId, triggerAlbumDownload, forcePermanent: true, cancellationToken);
 
             var upgraded = await LocalLibraryService.GetMappingForExternalSongAsync(ProviderName, externalId);
             upgradeUnavailable = upgraded != null && IsQualityUpgradeAvailable(upgraded.DownloadedQuality);

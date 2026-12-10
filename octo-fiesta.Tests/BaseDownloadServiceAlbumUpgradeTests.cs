@@ -105,7 +105,20 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Album = "Album"
     };
 
-    private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality)
+    [Fact]
+    public async Task QualityUpgrade_InCacheMode_ReplacesLibraryFile()
+    {
+        var service = CreateService(autoUpgradeQuality: true, StorageMode.Cache);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.False(File.Exists(_ownedTrackPath));
+        var upgraded = Assert.Single(Directory.GetFiles(_testDownloadPath, "*.flac", SearchOption.AllDirectories));
+        Assert.Equal(upgraded, service.Mapping.LocalPath);
+        Assert.Equal("FLAC", service.Mapping.DownloadedQuality);
+    }
+
+    private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality, StorageMode storageMode = StorageMode.Permanent)
     {
         var mapping = new LocalSongMapping
         {
@@ -152,11 +165,12 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             .Build();
 
         return new FakeAlbumUpgradeDownloadService(
+            mapping,
             new Mock<IHttpClientFactory>().Object,
             config,
             localLibraryServiceMock.Object,
             metadataServiceMock.Object,
-            new SubsonicSettings { AutoUpgradeQuality = autoUpgradeQuality },
+            new SubsonicSettings { AutoUpgradeQuality = autoUpgradeQuality, StorageMode = storageMode },
             new Mock<IServiceProvider>().Object,
             NullLogger.Instance);
     }
@@ -170,6 +184,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         public bool FailDownload { get; set; }
 
         public FakeAlbumUpgradeDownloadService(
+            LocalSongMapping mapping,
             IHttpClientFactory httpClientFactory,
             IConfiguration configuration,
             ILocalLibraryService localLibraryService,
@@ -179,7 +194,10 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             ILogger logger)
             : base(httpClientFactory, configuration, localLibraryService, metadataService, subsonicSettings, serviceProvider, logger)
         {
+            Mapping = mapping;
         }
+
+        public LocalSongMapping Mapping { get; }
 
         public Task DownloadAlbumAsync(string albumExternalId) => DownloadFullAlbumAsync(albumExternalId);
 
