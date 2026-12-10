@@ -110,4 +110,16 @@ public class TrackMatcherTests
         var candidate = new TrackInfo("Song", "Main Artist", ArtistNames: new[] { "Main Artist", "Guest" });
         Assert.True(TrackMatcher.IsMatch(new TrackInfo("Song (Explicit)", "Guest"), candidate));
     }
+
+    [Theory]
+    [InlineData("Slow Ride - Edit", "Slow Ride (Edit)", true)]
+    [InlineData("Situation - 12\" Remix", "Situation (12\" Remix)", true)]
+    [InlineData("Song (feat. Guest)", "Song", true)]
+    [InlineData("Luna", "Luna (Remastered 2024)", false)]
+    [InlineData("Bohemian Rhapsody - Remastered 2011", "Bohemian Rhapsody", false)]
+    [InlineData("Rock with You", "Rock with You (Single Version)", false)]
+    public void CreateTrackKey_IgnoresOnlyHowLabelsAreWritten(string a, string b, bool same)
+    {
+        Assert.Equal(same, TrackMatcher.CreateTrackKey(a) == TrackMatcher.CreateTrackKey(b));
+    }
 }

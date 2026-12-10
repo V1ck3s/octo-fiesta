@@ -137,7 +137,7 @@ public class SubsonicController : ControllerBase
                 var barcodeSubsonicResult = await _proxyService.RelaySafeAsync("rest/search3", parameters);
                 var barcodeResult = new SearchResult();
                 barcodeResult.Albums.Add(barcodeAlbum);
-                return MergeSearchResults(barcodeSubsonicResult, barcodeResult, new List<ExternalPlaylist>(), format);
+                return await MergeSearchResultsAsync(barcodeSubsonicResult, barcodeResult, new List<ExternalPlaylist>(), format, parameters);
             }
         }
 
@@ -163,7 +163,7 @@ public class SubsonicController : ControllerBase
         // unrelated entries in the album section. Keep only what answers the query.
         var playlistResult = PlaylistRelevanceFilter.Apply(cleanQuery, await playlistTask);
 
-        return MergeSearchResults(subsonicResult, externalResult, playlistResult, format);
+        return await MergeSearchResultsAsync(subsonicResult, externalResult, playlistResult, format, parameters);
     }
 
     /// <summary>
@@ -685,33 +685,44 @@ public class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// True when one title is the other followed by an edition suffix, such as "Visions" and
-    /// "Visions (Deluxe Edition)". The suffix has to open on punctuation, so a longer title
-    /// that keeps naming things, like "The Best Of Dion &amp; The Belmonts", stays a distinct
-    /// album, and so does a title that merely contains the other, like "Starhand Visions".
+    /// True when an external album is the same release as a library album: same title and,
+    /// when both sides know it, same release type, so a single never stands for the album
+    /// sharing its name. The artist is checked by the caller.
     /// </summary>
-    private static bool IsSameAlbumWithEditionSuffix(string? candidateTitle, string albumName)
+    private static bool IsSameRelease(Album candidate, string albumName, IReadOnlyCollection<string> localReleaseTypes)
     {
-        var candidateKey = StringNormalizer.CreateComparisonKey(candidateTitle);
         var albumKey = StringNormalizer.CreateComparisonKey(albumName);
-
-        if (candidateKey.Length == 0 || albumKey.Length == 0)
+        if (albumKey.Length == 0 || StringNormalizer.CreateComparisonKey(candidate.Title) != albumKey)
         {
             return false;
         }
 
-        return HasEditionSuffix(candidateKey, albumKey) || HasEditionSuffix(albumKey, candidateKey);
+        if (localReleaseTypes.Count == 0 || string.IsNullOrWhiteSpace(candidate.ReleaseType))
+        {
+            return true;
+        }
+
+        // Deezer says "compile" where tags say "compilation"
+        static string Normalize(string type) => type.Trim().ToLowerInvariant() is "compile" ? "compilation" : type.Trim().ToLowerInvariant();
+        var candidateType = Normalize(candidate.ReleaseType);
+        return localReleaseTypes.Any(t => Normalize(t) == candidateType);
     }
 
-    private static bool HasEditionSuffix(string longer, string shorter)
+    /// <summary>
+    /// True when every library track is on the external album under the same name, written
+    /// differently at most. A track only found remastered or edited there makes it another version.
+    /// </summary>
+    private static bool HoldsEveryTrack(Album external, IEnumerable<string?> localTitles)
     {
-        if (!ExtendsAtWordBoundary(longer, shorter))
-        {
-            return false;
-        }
+        var externalTitles = external.Songs.Select(s => TrackMatcher.CreateTrackKey(s.Title)).ToHashSet();
+        return localTitles.All(t => externalTitles.Contains(TrackMatcher.CreateTrackKey(t)));
+    }
 
-        var suffix = longer[shorter.Length..].TrimStart();
-        return suffix.StartsWith('(') || suffix.StartsWith('[') || suffix.StartsWith('-') || suffix.StartsWith(':');
+    private static List<string> ReadReleaseTypes(JsonElement album)
+    {
+        return album.TryGetProperty("releaseTypes", out var types) && types.ValueKind == JsonValueKind.Array
+            ? types.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToList()
+            : new List<string>();
     }
 
     private static bool ExtendsAtWordBoundary(string longer, string shorter)
@@ -957,6 +968,7 @@ public class SubsonicController : ControllerBase
         var isJson = format == "json" || navidromeResult.ContentType?.Contains("json") == true;
         string albumName = "";
         string artistName = "";
+        var localReleaseTypes = new List<string>();
         var localSongs = new List<object>();
         object? albumData = null;
         XElement? albumXml = null;
@@ -969,6 +981,7 @@ public class SubsonicController : ControllerBase
             {
                 albumName = albumElement.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "";
                 artistName = albumElement.TryGetProperty("artist", out var artist) ? artist.GetString() ?? "" : "";
+                localReleaseTypes = ReadReleaseTypes(albumElement);
                 albumData = _responseBuilder.ConvertSubsonicJsonElement(albumElement, true);
                 
                 if (albumElement.TryGetProperty("song", out var songs))
@@ -986,6 +999,7 @@ public class SubsonicController : ControllerBase
             albumXml = ParseNavidromeXmlElement(navidromeContent, "album");
             albumName = albumXml?.Attribute("name")?.Value ?? "";
             artistName = albumXml?.Attribute("artist")?.Value ?? "";
+            localReleaseTypes = ChildElements(albumXml, "releaseTypes").Select(e => e.Value).ToList();
         }
 
         if (string.IsNullOrEmpty(albumName) || string.IsNullOrEmpty(artistName) ||
@@ -1004,33 +1018,27 @@ public class SubsonicController : ControllerBase
             .Where(c => IsSameArtistOrCollaboration(c.Artist, artistName))
             .ToList();
 
-        var albumKey = StringNormalizer.CreateComparisonKey(albumName);
-        var match = sameArtistCandidates
-                .FirstOrDefault(c => StringNormalizer.CreateComparisonKey(c.Title) == albumKey)
-            ?? sameArtistCandidates
-                .FirstOrDefault(c => IsSameAlbumWithEditionSuffix(c.Title, albumName));
+        var match = sameArtistCandidates.FirstOrDefault(c => IsSameRelease(c, albumName, localReleaseTypes));
 
         if (match != null)
         {
             externalAlbum = await _metadataService.GetAlbumAsync(match.ExternalProvider!, match.ExternalId!);
         }
 
-        // Edition labels are ignored, so "Song - Remastered 2024" does not come back next to "Song"
-        var localSongTitles = new HashSet<string>();
-        foreach (var song in localSongs)
+        var localTitles = localSongs
+            .Select(song => song is Dictionary<string, object> dict && dict.TryGetValue("title", out var titleObj) ? titleObj?.ToString() : null)
+            .Concat(ChildElements(albumXml, "song").Select(song => song.Attribute("title")?.Value))
+            .ToList();
+
+        // Another version of the album, such as a remaster, stays a separate album
+        if (externalAlbum != null && !HoldsEveryTrack(externalAlbum, localTitles))
         {
-            if (song is Dictionary<string, object> dict && dict.TryGetValue("title", out var titleObj))
-            {
-                localSongTitles.Add(TrackMatcher.CreateTitleKey(titleObj?.ToString()));
-            }
-        }
-        foreach (var song in ChildElements(albumXml, "song"))
-        {
-            localSongTitles.Add(TrackMatcher.CreateTitleKey(song.Attribute("title")?.Value));
+            externalAlbum = null;
         }
 
+        var localSongTitles = localTitles.Select(TrackMatcher.CreateTrackKey).ToHashSet();
         var newSongs = externalAlbum?.Songs
-            .Where(s => !localSongTitles.Contains(TrackMatcher.CreateTitleKey(s.Title)))
+            .Where(s => !localSongTitles.Contains(TrackMatcher.CreateTrackKey(s.Title)))
             .ToList() ?? new List<Song>();
 
         // XML clients get the Navidrome album element back untouched, missing tracks
@@ -1366,15 +1374,108 @@ public class SubsonicController : ControllerBase
         return relayParameters;
     }
 
-    private IActionResult MergeSearchResults(
+    private readonly record struct LibraryAlbum(string Id, string Name, string Artist, List<string> ReleaseTypes);
+
+    /// <summary>
+    /// Search lists an album once. An external album that is the same release as a library
+    /// album in the results is left out, since opening the library album already adds its
+    /// missing tracks. Other versions, editions or a single of the same name stay listed.
+    /// </summary>
+    private async Task DropExternalCopiesOfLibraryAlbumsAsync(List<object> localAlbums, SearchResult externalResult, Dictionary<string, string> parameters)
+    {
+        var library = localAlbums.Select(ReadLibraryAlbum).OfType<LibraryAlbum>().ToList();
+        var collisions = externalResult.Albums
+            .Where(a => !string.IsNullOrEmpty(a.ExternalProvider) && !string.IsNullOrEmpty(a.ExternalId))
+            .Select(a => (External: a, Library: library
+                .Where(l => IsSameArtistOrCollaboration(a.Artist, l.Artist) && IsSameRelease(a, l.Name, l.ReleaseTypes))
+                .Select(l => (LibraryAlbum?)l)
+                .FirstOrDefault()))
+            .Where(c => c.Library != null)
+            .ToList();
+        if (collisions.Count == 0)
+        {
+            return;
+        }
+
+        var copies = await Task.WhenAll(collisions.Select(async c =>
+        {
+            try
+            {
+                var localTitles = await GetLibraryAlbumTitlesAsync(c.Library!.Value.Id, parameters);
+                var external = localTitles == null ? null : await _metadataService.GetAlbumAsync(c.External.ExternalProvider!, c.External.ExternalId!);
+                return external != null && HoldsEveryTrack(external, localTitles!) ? c.External : null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not compare album {AlbumId} with the library", c.External.Id);
+                return null;
+            }
+        }));
+
+        var hidden = copies.OfType<Album>().ToHashSet();
+        externalResult.Albums = externalResult.Albums.Where(a => !hidden.Contains(a)).ToList();
+    }
+
+    private static LibraryAlbum? ReadLibraryAlbum(object album)
+    {
+        if (album is Dictionary<string, object> dict)
+        {
+            string? Text(string key) => dict.TryGetValue(key, out var value) ? value?.ToString() : null;
+            var types = dict.TryGetValue("releaseTypes", out var raw) && raw is IEnumerable<object> list
+                ? list.Select(t => t?.ToString()).OfType<string>().ToList()
+                : new List<string>();
+            var id = Text("id");
+            return id == null ? null : new LibraryAlbum(id, Text("name") ?? Text("title") ?? "", Text("artist") ?? "", types);
+        }
+
+        if (album is XElement element && element.Attribute("id")?.Value is { } xmlId)
+        {
+            return new LibraryAlbum(
+                xmlId,
+                element.Attribute("name")?.Value ?? element.Attribute("title")?.Value ?? "",
+                element.Attribute("artist")?.Value ?? "",
+                ChildElements(element, "releaseTypes").Select(e => e.Value).ToList());
+        }
+
+        return null;
+    }
+
+    private async Task<List<string?>?> GetLibraryAlbumTitlesAsync(string albumId, Dictionary<string, string> parameters)
+    {
+        var relayParameters = BuildJsonRelayParameters(parameters);
+        relayParameters["id"] = albumId;
+        var result = await _proxyService.RelaySafeAsync("rest/getAlbum", relayParameters);
+        if (!result.Success || result.Body == null)
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(result.Body);
+        if (!doc.RootElement.TryGetProperty("subsonic-response", out var response) ||
+            !response.TryGetProperty("album", out var album))
+        {
+            return null;
+        }
+
+        return album.TryGetProperty("song", out var songs) && songs.ValueKind == JsonValueKind.Array
+            ? songs.EnumerateArray()
+                .Select(s => s.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null)
+                .ToList()
+            : new List<string?>();
+    }
+
+    private async Task<IActionResult> MergeSearchResultsAsync(
         (byte[]? Body, string? ContentType, bool Success) subsonicResult,
         SearchResult externalResult,
         List<ExternalPlaylist> playlistResult,
-        string format)
+        string format,
+        Dictionary<string, string> parameters)
     {
         var (localSongs, localAlbums, localArtists) = subsonicResult.Success && subsonicResult.Body != null
             ? _modelMapper.ParseSearchResponse(subsonicResult.Body, subsonicResult.ContentType)
             : (new List<object>(), new List<object>(), new List<object>());
+
+        await DropExternalCopiesOfLibraryAlbumsAsync(localAlbums, externalResult, parameters);
 
         var isJson = format == "json" || subsonicResult.ContentType?.Contains("json") == true;
         var (mergedSongs, mergedAlbums, mergedArtists) = _modelMapper.MergeSearchResults(

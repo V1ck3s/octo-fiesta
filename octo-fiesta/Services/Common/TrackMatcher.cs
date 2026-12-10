@@ -49,6 +49,17 @@ public static class TrackMatcher
         return qualifiers.Count == 0 ? baseTitle : $"{baseTitle} ({string.Join(") (", qualifiers)})";
     }
 
+    /// <summary>
+    /// Comparison key for a track title that keeps every label but ignores how it is written:
+    /// "Slow Ride - Edit" and "Slow Ride (Edit)" give the same key, while "Luna" and
+    /// "Luna (Remastered 2024)" stay different recordings.
+    /// </summary>
+    public static string CreateTrackKey(string? title)
+    {
+        var (baseTitle, qualifiers) = Parse(StringNormalizer.CreateComparisonKey(title), keepEditionLabels: true);
+        return qualifiers.Count == 0 ? baseTitle : $"{baseTitle} ({string.Join(") (", qualifiers)})";
+    }
+
     /// <summary>Title without edition labels, for building search queries.</summary>
     public static string CleanTitle(string? title)
     {
@@ -155,7 +166,7 @@ public static class TrackMatcher
         return true;
     }
 
-    private static (string BaseTitle, List<string> Qualifiers) Parse(string title)
+    private static (string BaseTitle, List<string> Qualifiers) Parse(string title, bool keepEditionLabels = false)
     {
         var qualifiers = new List<string>();
         var rest = title.Trim();
@@ -164,7 +175,7 @@ public static class TrackMatcher
         while (TryTakeTrailingGroup(rest, out var before, out var content))
         {
             rest = before;
-            AddQualifier(qualifiers, content);
+            AddQualifier(qualifiers, content, keepEditionLabels);
         }
 
         // Spotify-style " - Remastered 2011" / " - Remix" suffixes.
@@ -173,7 +184,7 @@ public static class TrackMatcher
         {
             foreach (var part in rest[(dash + 3)..].Split(" - "))
             {
-                AddQualifier(qualifiers, part);
+                AddQualifier(qualifiers, part, keepEditionLabels);
             }
 
             rest = rest[..dash];
@@ -184,7 +195,7 @@ public static class TrackMatcher
         return (rest, qualifiers);
     }
 
-    private static void AddQualifier(List<string> qualifiers, string content)
+    private static void AddQualifier(List<string> qualifiers, string content, bool keepEditionLabels)
     {
         // "(feat. A, B)" credits artists, it does not describe the recording.
         if (FeatLabel.IsMatch(content.Trim() + " "))
@@ -201,14 +212,15 @@ public static class TrackMatcher
             }
 
             // "Album Version (Explicit)": every piece must be an edition label to be dropped.
-            var (inner, innerQualifiers) = Parse(part);
-            if (EditionLabel.IsMatch(inner) && innerQualifiers.Count == 0)
+            var (inner, innerQualifiers) = Parse(part, keepEditionLabels);
+            var dropped = !keepEditionLabels && EditionLabel.IsMatch(inner);
+            if (dropped && innerQualifiers.Count == 0)
             {
                 continue;
             }
 
             qualifiers.AddRange(innerQualifiers.AsEnumerable().Reverse());
-            if (!EditionLabel.IsMatch(inner))
+            if (!dropped)
             {
                 qualifiers.Add(inner);
             }
