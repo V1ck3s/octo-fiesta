@@ -51,6 +51,11 @@ public static class SquidWTFQuality
     }
 
     /// <summary>
+    /// The configured Tidal tier as the label a download stores, so the upgrade check can compare them.
+    /// </summary>
+    public static string TidalQualityLabel(string? quality) => Tidal.TidalQuality.ToQualityLabel(TidalQuality(quality));
+
+    /// <summary>
     /// What the Qobuz backend delivers for a track of the given resolution.
     /// </summary>
     public static AudioFormat ExpectedQobuzFormat(string? quality, int? trackBitDepth, double? trackSampleRateKhz)

@@ -102,11 +102,10 @@ public class SquidWTFDownloadService : BaseDownloadService
 
     protected override string? GetTargetQuality()
     {
-        if (!string.IsNullOrEmpty(_squidWTFSettings.Quality))
-            return _squidWTFSettings.Quality;
+        if (!IsQobuzSource)
+            return SquidWTFQuality.TidalQualityLabel(_squidWTFSettings.Quality);
 
-        if (IsQobuzSource) return "27";
-        return "HI_RES_LOSSLESS";
+        return string.IsNullOrEmpty(_squidWTFSettings.Quality) ? "27" : _squidWTFSettings.Quality;
     }
 
     protected override async Task<DownloadResult> DownloadTrackAsync(string trackId, Song song, CancellationToken cancellationToken)
