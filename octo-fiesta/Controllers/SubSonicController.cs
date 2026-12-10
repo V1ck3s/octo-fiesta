@@ -141,6 +141,29 @@ public class SubsonicController : ControllerBase
             }
         }
 
+        // A pasted playlist link asks for that playlist alone, which a text search may never find.
+        // A link the provider does not recognize falls through to the regular search.
+        if (_subsonicSettings.EnableExternalPlaylists
+            && Uri.TryCreate(cleanQuery, UriKind.Absolute, out var link)
+            && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp))
+        {
+            ExternalPlaylist? linkedPlaylist = null;
+            try
+            {
+                linkedPlaylist = await _metadataService.GetPlaylistByUrlAsync(link);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Playlist link lookup failed for {Link}, falling back to text search", cleanQuery);
+            }
+
+            if (linkedPlaylist != null)
+            {
+                return await MergeSearchResultsAsync((null, null, false), new SearchResult(),
+                    new List<ExternalPlaylist> { linkedPlaylist }, format, parameters);
+            }
+        }
+
         var subsonicTask = _proxyService.RelaySafeAsync("rest/search3", parameters);
         var externalTask = _metadataService.SearchAllAsync(
             cleanQuery,

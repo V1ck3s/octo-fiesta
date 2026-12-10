@@ -84,4 +84,10 @@ public interface IMusicMetadataService
     /// has none or does not support barcode lookups.
     /// </summary>
     Task<Album?> GetAlbumByBarcodeAsync(string barcode) => Task.FromResult<Album?>(null);
+
+    /// <summary>
+    /// Gets the playlist a link to the provider's site points to, or null when the link is not
+    /// one of the provider's playlist links or the provider does not support them.
+    /// </summary>
+    Task<ExternalPlaylist?> GetPlaylistByUrlAsync(Uri link) => Task.FromResult<ExternalPlaylist?>(null);
 }

@@ -20,7 +20,7 @@ namespace octo_fiesta.Tests;
 
 public class SubsonicControllerBarcodeSearchTests
 {
-    private static SubsonicController CreateController(
+    internal static SubsonicController CreateController(
         Mock<ILocalLibraryService> localLibraryServiceMock,
         Mock<IMusicMetadataService> metadataServiceMock,
         string query,

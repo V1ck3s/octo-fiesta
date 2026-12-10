@@ -5,6 +5,7 @@ using octo_fiesta.Models.Download;
 using octo_fiesta.Models.Search;
 using octo_fiesta.Models.Subsonic;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 namespace octo_fiesta.Services.Deezer;
@@ -236,6 +237,36 @@ public class DeezerMetadataService : IMusicMetadataService
         }
         
         return song;
+    }
+
+    // www.deezer.com/fr/playlist/908622995, the language part being optional
+    private static readonly Regex PlaylistPath = new(@"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?playlist/(\d+)/?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public async Task<ExternalPlaylist?> GetPlaylistByUrlAsync(Uri link)
+    {
+        // The app shares link.deezer.com/s/... links, which redirect to the playlist page
+        if (link.Host.Equals("link.deezer.com", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var response = await _httpClient.GetAsync(link, HttpCompletionOption.ResponseHeadersRead);
+                link = response.RequestMessage?.RequestUri ?? link;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return null;
+            }
+        }
+
+        if (!link.Host.Equals("deezer.com", StringComparison.OrdinalIgnoreCase)
+            && !link.Host.Equals("www.deezer.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var match = PlaylistPath.Match(link.AbsolutePath);
+        return match.Success ? await GetPlaylistAsync("deezer", match.Groups[1].Value) : null;
     }
 
     public async Task<Album?> GetAlbumByBarcodeAsync(string barcode)
