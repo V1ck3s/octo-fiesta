@@ -18,6 +18,22 @@ public enum DownloadMode
 }
 
 /// <summary>
+/// What starring an external song or album does
+/// </summary>
+public enum StarMode
+{
+    /// <summary>
+    /// Download it to the library (default behavior)
+    /// </summary>
+    Download,
+
+    /// <summary>
+    /// Download it, then add it to the Subsonic server's favorites once it is in the library
+    /// </summary>
+    DownloadAndFavorite
+}
+
+/// <summary>
 /// Explicit content filter mode
 /// </summary>
 public enum ExplicitFilter
@@ -144,6 +160,14 @@ public class SubsonicSettings
     /// Values: "Track" (download only played track), "Album" (download full album when playing a track)
     /// </summary>
     public DownloadMode DownloadMode { get; set; } = DownloadMode.Track;
+
+    /// <summary>
+    /// What starring an external song or album does (default: Download)
+    /// Environment variable: STAR_MODE
+    /// Values: "Download" (download it), "DownloadAndFavorite" (download it, then star it on the
+    /// Subsonic server once it is in the library)
+    /// </summary>
+    public StarMode StarMode { get; set; } = StarMode.Download;
     
     /// <summary>
     /// Defines how many downloads can concurrently run (default: 1, max: 5).

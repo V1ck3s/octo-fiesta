@@ -1604,6 +1604,11 @@ public class SubsonicController : ControllerBase
             {
                 _downloadService.DownloadFullAlbumInBackground(albumProvider!, albumExternalId!);
             }
+
+            if (_subsonicSettings.StarMode == StarMode.DownloadAndFavorite)
+            {
+                StarAlbumOnceLocalInBackground(albumProvider!, albumExternalId!, parameters);
+            }
             return _responseBuilder.CreateResponse(format, "starred", new { });
         }
 
@@ -1662,11 +1667,18 @@ public class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// Stars an external song on the Subsonic server once it is in the library: the client got its
-    /// answer already, so the star is sent with its credentials after the download and the scan.
+    /// Downloads a starred external song if needed and, with StarMode=DownloadAndFavorite, stars it
+    /// on the Subsonic server once it is in the library. The client got its answer already, so the
+    /// star is sent with its credentials after the download and the scan.
     /// </summary>
     private void StarOnceLocalInBackground(string provider, string externalId, Dictionary<string, string> parameters, bool download)
     {
+        var favorite = _subsonicSettings.StarMode == StarMode.DownloadAndFavorite;
+        if (!download && !favorite)
+        {
+            return;
+        }
+
         var starParameters = new Dictionary<string, string>(parameters);
         var stopping = _hostApplicationLifetime.ApplicationStopping;
         _ = Task.Run(async () =>
@@ -1677,6 +1689,11 @@ public class SubsonicController : ControllerBase
                 {
                     await _downloadService.DownloadSongToPermanentAsync(provider, externalId, stopping);
                     _logger.LogInformation("Successfully downloaded starred song {Provider}:{ExternalId}", provider, externalId);
+                }
+
+                if (!favorite)
+                {
+                    return;
                 }
 
                 var localId = await _localLibraryService.WaitForLocalIdAfterScanAsync(provider, externalId, stopping);
@@ -1696,6 +1713,68 @@ public class SubsonicController : ControllerBase
                 _logger.LogError(ex, "Failed to star song {Provider}:{ExternalId}", provider, externalId);
             }
         });
+    }
+
+    /// <summary>
+    /// Stars a starred external album on the Subsonic server once it is in the library. Its first
+    /// track is downloaded first, so waiting for it joins the album download; the library album
+    /// is then found through that track.
+    /// </summary>
+    private void StarAlbumOnceLocalInBackground(string provider, string albumExternalId, Dictionary<string, string> parameters)
+    {
+        var starParameters = new Dictionary<string, string>(parameters);
+        var stopping = _hostApplicationLifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var album = await _metadataService.GetAlbumAsync(provider, albumExternalId);
+                var firstTrack = album?.Songs.FirstOrDefault(s => !string.IsNullOrEmpty(s.ExternalId));
+                if (firstTrack == null)
+                {
+                    _logger.LogWarning("Starred album {Provider}:{AlbumId} has no track to find it by, star not forwarded", provider, albumExternalId);
+                    return;
+                }
+
+                await _downloadService.DownloadSongToPermanentAsync(provider, firstTrack.ExternalId!, stopping);
+                var songId = await _localLibraryService.WaitForLocalIdAfterScanAsync(provider, firstTrack.ExternalId!, stopping);
+                var albumId = songId == null ? null : await GetLibraryAlbumIdAsync(songId, starParameters);
+                if (albumId == null)
+                {
+                    _logger.LogWarning("Starred album {Provider}:{AlbumId} is not in the library after the scan, star not forwarded",
+                        provider, albumExternalId);
+                    return;
+                }
+
+                starParameters.Remove("id");
+                starParameters["albumId"] = albumId;
+                await _proxyService.RelayAsync("rest/star", starParameters);
+                _logger.LogInformation("Starred album {Provider}:{AlbumId} as local album {LocalId}", provider, albumExternalId, albumId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to star album {Provider}:{AlbumId}", provider, albumExternalId);
+            }
+        });
+    }
+
+    private async Task<string?> GetLibraryAlbumIdAsync(string songId, Dictionary<string, string> parameters)
+    {
+        var relayParameters = BuildJsonRelayParameters(parameters);
+        relayParameters.Remove("albumId");
+        relayParameters["id"] = songId;
+        var result = await _proxyService.RelaySafeAsync("rest/getSong", relayParameters);
+        if (!result.Success || result.Body == null)
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(result.Body);
+        return doc.RootElement.TryGetProperty("subsonic-response", out var response) &&
+               response.TryGetProperty("song", out var song) &&
+               song.TryGetProperty("albumId", out var albumId) && albumId.ValueKind == JsonValueKind.String
+            ? albumId.GetString()
+            : null;
     }
 
     /// <summary>

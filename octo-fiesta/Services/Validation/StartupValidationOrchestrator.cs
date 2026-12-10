@@ -37,6 +37,7 @@ public class StartupValidationOrchestrator : IHostedService
             WriteConfigLine("Music Service", settings.MusicService.ToString());
             WriteConfigLine("Storage Mode", settings.StorageMode.ToString());
             WriteConfigLine("Download Mode", settings.DownloadMode.ToString());
+            WriteConfigLine("Star Mode", settings.StarMode.ToString());
             WriteConfigLine("External Playlists", settings.EnableExternalPlaylists ? "Enabled" : "Disabled");
         });
 

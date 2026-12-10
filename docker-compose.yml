@@ -37,6 +37,9 @@ services:
       - Subsonic__ExplicitFilter=${EXPLICIT_FILTER:-All}
       # Download mode: Track (only requested track), Album (full album when playing a track)
       - Subsonic__DownloadMode=${DOWNLOAD_MODE:-Track}
+      # Starring an external song or album: Download (download it) or DownloadAndFavorite
+      # (download it, then add it to the Subsonic server's favorites) (default: Download)
+      - Subsonic__StarMode=${STAR_MODE:-Download}
       # Maximum number of downloads running at the same time (default: 1, max: 5)
       - Subsonic__MaxConcurrentDownloads=${MAX_CONCURRENT_DOWNLOADS:-1}
       # Cover size for external content: Display (500-640 px) or Large (largest available) (default: Display)

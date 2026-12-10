@@ -345,7 +345,7 @@ public class SubsonicControllerStarUnstarExternalIdTests
     [InlineData(StorageMode.Cache, true)]
     public async Task Star_WithExternalSongNotLocalYet_StarsTheLocalSongOnceInLibrary(StorageMode mode, bool inCache)
     {
-        var settings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533", StorageMode = mode });
+        var settings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533", StorageMode = mode, StarMode = StarMode.DownloadAndFavorite });
         _mockLocalLibraryService
             .Setup(x => x.ParseExternalId("ext-deezer-song-789"))
             .Returns((true, "deezer", "song", "789"));
@@ -404,12 +404,86 @@ public class SubsonicControllerStarUnstarExternalIdTests
         var controller = CreateController(
             queryParams: new Dictionary<string, string> { { "id", "ext-deezer-song-789" }, { "f", "json" } },
             proxyResponse: new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
-            captureRequest: req => captured = req);
+            captureRequest: req => captured = req,
+            customSettings: Options.Create(new SubsonicSettings { Url = "http://localhost:4533", StarMode = StarMode.DownloadAndFavorite }));
 
         await controller.Star();
 
         Assert.True(waited.Wait(TimeSpan.FromSeconds(2)));
         await Task.Delay(100);
         Assert.Null(captured);
+    }
+
+    [Fact]
+    public async Task Star_WithExternalSongNotLocalYet_InDownloadMode_OnlyDownloadsIt()
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-song-789"))
+            .Returns((true, "deezer", "song", "789"));
+        var downloaded = new ManualResetEventSlim(false);
+        _mockDownloadService
+            .Setup(x => x.DownloadSongToPermanentAsync("deezer", "789", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("/music/song.flac")
+            .Callback(downloaded.Set);
+
+        HttpRequestMessage? captured = null;
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "id", "ext-deezer-song-789" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            captureRequest: req => captured = req);
+
+        await controller.Star();
+
+        Assert.True(downloaded.Wait(TimeSpan.FromSeconds(2)));
+        await Task.Delay(100);
+        Assert.Null(captured);
+        _mockLocalLibraryService.Verify(
+            x => x.WaitForLocalIdAfterScanAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(StarMode.DownloadAndFavorite, true)]
+    [InlineData(StarMode.Download, false)]
+    public async Task Star_WithExternalAlbum_StarsTheLibraryAlbumOnlyWhenAskedTo(StarMode starMode, bool favorite)
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-album-12345"))
+            .Returns((true, "deezer", "album", "12345"));
+        _mockMetadataService
+            .Setup(x => x.GetAlbumAsync("deezer", "12345"))
+            .ReturnsAsync(new octo_fiesta.Models.Domain.Album
+            {
+                Songs = new List<octo_fiesta.Models.Domain.Song> { new() { Title = "First", ExternalId = "111" } }
+            });
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAfterScanAsync("deezer", "111", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("local-song-111");
+
+        var starred = new ManualResetEventSlim(false);
+        var urls = new List<string>();
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "id", "ext-deezer-album-12345" }, { "u", "alice" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"subsonic-response\":{\"status\":\"ok\",\"song\":{\"id\":\"local-song-111\",\"albumId\":\"local-album\"}}}")
+            },
+            captureRequest: req =>
+            {
+                lock (urls) urls.Add(req.RequestUri!.ToString());
+                if (req.RequestUri!.AbsolutePath.EndsWith("/rest/star")) starred.Set();
+            },
+            customSettings: Options.Create(new SubsonicSettings { Url = "http://localhost:4533", StarMode = starMode }));
+
+        await controller.Star();
+
+        _mockDownloadService.Verify(x => x.DownloadFullAlbumInBackground("deezer", "12345"), Times.Once);
+        Assert.Equal(favorite, starred.Wait(TimeSpan.FromSeconds(favorite ? 2 : 0.3)));
+        if (favorite)
+        {
+            var star = urls.Single(u => u.Contains("/rest/star?"));
+            Assert.Contains("albumId=local-album", star);
+            Assert.Contains("u=alice", star);
+            Assert.DoesNotContain("ext-deezer", star);
+        }
     }
 }
