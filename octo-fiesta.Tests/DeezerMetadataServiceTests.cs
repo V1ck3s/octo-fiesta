@@ -356,6 +356,18 @@ public class DeezerMetadataServiceTests
     }
 
     [Fact]
+    public async Task GetAlbumAsync_TracksCarryTheirIsrc()
+    {
+        SetupSequentialHttpResponses(
+            """{"id":456789,"title":"Test Album","upc":"886449399895","artist":{"id":123,"name":"Test Artist"},"tracklist":"https://api.deezer.com/album/456789/tracks"}""",
+            """{"data":[{"id":111,"title":"Track 1","isrc":"USSM12103949","track_position":1,"artist":{"id":123,"name":"Test Artist"}}]}""");
+
+        var result = await _service.GetAlbumAsync("deezer", "456789");
+
+        Assert.Equal("USSM12103949", result!.Songs.Single().Isrc);
+    }
+
+    [Fact]
     public async Task GetAlbumAsync_WithDeezerProvider_ReturnsAllTracksWithPaginatedTracklist()
     {
         // Arrange

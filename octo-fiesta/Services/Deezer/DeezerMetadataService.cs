@@ -442,6 +442,8 @@ public class DeezerMetadataService : IMusicMetadataService
         {
             Title = track.GetProperty("title").GetString() ?? "",
             Artist = mainArtist,
+            // Album track lists carry the ISRC too
+            Isrc = track.TryGetProperty("isrc", out var isrc) ? isrc.GetString() : null,
             Artists = track.TryGetProperty("artist", out var artistForList)
                 ? new List<Artist> { ParseDeezerArtist(artistForList) }
                 : new List<Artist>(),
