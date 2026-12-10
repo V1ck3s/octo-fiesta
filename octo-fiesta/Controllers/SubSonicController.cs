@@ -167,6 +167,28 @@ public class SubsonicController : ControllerBase
     }
 
     /// <summary>
+    /// download is what some clients use to save a song for offline play. For an external
+    /// song it is served like stream (fetched on the fly, then kept in the library);
+    /// anything else (local songs, albums, playlists) goes to the Subsonic server as before.
+    /// </summary>
+    [HttpGet, HttpPost]
+    [Route("rest/download")]
+    [Route("rest/download.view")]
+    public async Task<IActionResult> Download()
+    {
+        var parameters = await ExtractAllParameters();
+        var id = parameters.GetValueOrDefault("id", "");
+        var (isExternal, _, type, _) = _localLibraryService.ParseExternalId(id);
+
+        if (isExternal && type == "song")
+        {
+            return await Stream();
+        }
+
+        return await GenericEndpoint(Request.Path.Value?.TrimStart('/') ?? "rest/download");
+    }
+
+    /// <summary>
     /// Downloads on-the-fly if needed.
     /// </summary>
     [HttpGet, HttpPost]
