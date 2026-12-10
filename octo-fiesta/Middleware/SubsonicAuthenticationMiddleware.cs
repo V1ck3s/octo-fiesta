@@ -37,6 +37,9 @@ public class SubsonicAuthenticationMiddleware
     // Key: hash of credentials, Value: expiration time
     private readonly ConcurrentDictionary<string, DateTime> _validatedCredentials = new();
     private static readonly TimeSpan CredentialCacheDuration = TimeSpan.FromMinutes(5);
+
+    // Whether validated credentials belong to an admin, kept as long as the credentials themselves
+    private readonly ConcurrentDictionary<string, bool> _adminCredentials = new();
     
     // Negative cache: when the upstream Subsonic server is unreachable, remember it for a
     // short window so a storm of client requests does not pile up slow pings against a dead
@@ -68,7 +71,7 @@ public class SubsonicAuthenticationMiddleware
         _httpClientFactory = httpClientFactory;
     }
 
-    public async Task InvokeAsync(HttpContext context, SubsonicRequestParser requestParser)
+    public async Task InvokeAsync(HttpContext context, SubsonicRequestParser requestParser, SubsonicProxyService proxyService)
     {
         var path = context.Request.Path.Value ?? "";
         
@@ -113,7 +116,7 @@ public class SubsonicAuthenticationMiddleware
         if (_validatedCredentials.TryGetValue(credentialHash, out var expiration) && DateTime.UtcNow < expiration)
         {
             // Credentials are cached and valid
-            await _next(context);
+            await ContinueAsync(context, parameters, credentialHash, proxyService);
             return;
         }
         
@@ -143,13 +146,56 @@ public class SubsonicAuthenticationMiddleware
                 break;
         }
         
-        // Cache the validated credentials
+        // Cache the validated credentials, and read the role again in case it changed
         _validatedCredentials[credentialHash] = DateTime.UtcNow.Add(CredentialCacheDuration);
+        _adminCredentials.TryRemove(credentialHash, out _);
         
         // Clean up expired entries periodically (simple cleanup on every successful auth)
         CleanupExpiredCredentials();
         
+        await ContinueAsync(context, parameters, credentialHash, proxyService);
+    }
+
+    private async Task ContinueAsync(HttpContext context, Dictionary<string, string> parameters, string credentialHash,
+        SubsonicProxyService proxyService)
+    {
+        if (_subsonicSettings.ExternalAdminsOnly && !await IsAdminAsync(parameters, credentialHash))
+        {
+            await proxyService.ForwardAsync(context);
+            return;
+        }
+
         await _next(context);
+    }
+
+    private async Task<bool> IsAdminAsync(Dictionary<string, string> parameters, string credentialHash)
+    {
+        if (_adminCredentials.TryGetValue(credentialHash, out var isAdmin))
+        {
+            return isAdmin;
+        }
+
+        try
+        {
+            var username = Uri.EscapeDataString(parameters.GetValueOrDefault("u", ""));
+            var url = $"{_subsonicSettings.Url}/rest/getUser?{BuildAuthQuery(parameters)}&username={username}";
+            using var cts = new CancellationTokenSource(PingTimeout);
+            var response = await _httpClientFactory.CreateClient().GetAsync(url, cts.Token);
+            using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
+            isAdmin = json.RootElement.TryGetProperty("subsonic-response", out var subsonicResponse)
+                && subsonicResponse.TryGetProperty("user", out var user)
+                && user.TryGetProperty("adminRole", out var adminRole)
+                && adminRole.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        catch (Exception ex)
+        {
+            // Unknown is treated as not admin, and asked again on the next request
+            _logger.LogWarning(ex, "Could not read the role of user {User}", parameters.GetValueOrDefault("u", ""));
+            return false;
+        }
+
+        _adminCredentials[credentialHash] = isAdmin;
+        return isAdmin;
     }
 
     private bool IsPublicPath(string path)
@@ -190,29 +236,7 @@ public class SubsonicAuthenticationMiddleware
         try
         {
             var httpClient = _httpClientFactory.CreateClient();
-            
-            // Build the authentication parameters for the ping request
-            var authParams = new List<string>
-            {
-                $"u={Uri.EscapeDataString(parameters.GetValueOrDefault("u", ""))}",
-                $"c={Uri.EscapeDataString(parameters.GetValueOrDefault("c", "octo-fiesta"))}",
-                $"v={Uri.EscapeDataString(parameters.GetValueOrDefault("v", "1.16.1"))}",
-                "f=json"
-            };
-            
-            // Add password or token-based auth
-            if (parameters.TryGetValue("p", out var password) && !string.IsNullOrEmpty(password))
-            {
-                authParams.Add($"p={Uri.EscapeDataString(password)}");
-            }
-            else
-            {
-                authParams.Add($"t={Uri.EscapeDataString(parameters.GetValueOrDefault("t", ""))}");
-                authParams.Add($"s={Uri.EscapeDataString(parameters.GetValueOrDefault("s", ""))}");
-            }
-            
-            var queryString = string.Join("&", authParams);
-            var url = $"{_subsonicSettings.Url}/rest/ping?{queryString}";
+            var url = $"{_subsonicSettings.Url}/rest/ping?{BuildAuthQuery(parameters)}";
             
             using var cts = new CancellationTokenSource(PingTimeout);
             var response = await httpClient.GetAsync(url, cts.Token);
@@ -255,6 +279,30 @@ public class SubsonicAuthenticationMiddleware
             _logger.LogError(ex, "Unexpected error validating credentials against Subsonic server");
             return PingOutcome.UpstreamError;
         }
+    }
+
+    private static string BuildAuthQuery(Dictionary<string, string> parameters)
+    {
+        var authParams = new List<string>
+        {
+            $"u={Uri.EscapeDataString(parameters.GetValueOrDefault("u", ""))}",
+            $"c={Uri.EscapeDataString(parameters.GetValueOrDefault("c", "octo-fiesta"))}",
+            $"v={Uri.EscapeDataString(parameters.GetValueOrDefault("v", "1.16.1"))}",
+            "f=json"
+        };
+
+        // Add password or token-based auth
+        if (parameters.TryGetValue("p", out var password) && !string.IsNullOrEmpty(password))
+        {
+            authParams.Add($"p={Uri.EscapeDataString(password)}");
+        }
+        else
+        {
+            authParams.Add($"t={Uri.EscapeDataString(parameters.GetValueOrDefault("t", ""))}");
+            authParams.Add($"s={Uri.EscapeDataString(parameters.GetValueOrDefault("s", ""))}");
+        }
+
+        return string.Join("&", authParams);
     }
 
     private async Task WriteSubsonicError(HttpContext context, int httpStatus, int code, string message)
@@ -304,6 +352,7 @@ public class SubsonicAuthenticationMiddleware
         foreach (var key in expiredKeys)
         {
             _validatedCredentials.TryRemove(key, out _);
+            _adminCredentials.TryRemove(key, out _);
         }
     }
 }

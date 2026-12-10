@@ -274,4 +274,11 @@ public class SubsonicSettings
     /// Environment variable: TRUSTED_PROXIES
     /// </summary>
     public string? TrustedProxies { get; set; }
+
+    /// <summary>
+    /// Only Subsonic admins see and download music from the streaming provider, other users
+    /// get their library as if octo-fiesta were not there (default: false)
+    /// Environment variable: EXTERNAL_ADMINS_ONLY
+    /// </summary>
+    public bool ExternalAdminsOnly { get; set; } = false;
 }

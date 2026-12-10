@@ -55,6 +55,8 @@ services:
       - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN:-false}
       # Reverse proxies allowed to give the client address through X-Forwarded-For (default: none)
       - Subsonic__TrustedProxies=${TRUSTED_PROXIES:-}
+      # Only Subsonic admins see and download music from the streaming provider (default: false)
+      - Subsonic__ExternalAdminsOnly=${EXTERNAL_ADMINS_ONLY:-false}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}

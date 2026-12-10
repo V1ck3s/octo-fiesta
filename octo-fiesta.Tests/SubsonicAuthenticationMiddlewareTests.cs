@@ -17,7 +17,11 @@ public class SubsonicAuthenticationMiddlewareTests
 
     private int _pingCount;
     private int _nextCount;
+    private int _roleCount;
+    private int _forwardCount;
     private Func<HttpResponseMessage> _upstream = () => Ok(OkResponse);
+    private Func<HttpResponseMessage> _role = () => Ok(UserResponse(admin: false));
+    private IHttpClientFactory _factory = null!;
 
     [Fact]
     public async Task ValidCredentials_AreCachedSoTheNextRequestSkipsThePing()
@@ -120,19 +124,82 @@ public class SubsonicAuthenticationMiddlewareTests
         Assert.Equal(0, _pingCount);
     }
 
-    private SubsonicAuthenticationMiddleware CreateMiddleware()
+    [Theory]
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 1, 0)]
+    public async Task AdminsOnly_SendsOnlyAdminsThroughOctoFiesta(bool admin, int expectedNext, int expectedForwards)
+    {
+        _role = () => Ok(UserResponse(admin));
+        var middleware = CreateMiddleware(externalAdminsOnly: true);
+
+        var context = await InvokeAsync(middleware, "u=alice&p=secret");
+
+        Assert.Equal(expectedNext, _nextCount);
+        Assert.Equal(expectedForwards, _forwardCount);
+        if (!admin)
+            Assert.Equal("library", Body(context));
+    }
+
+    [Fact]
+    public async Task AdminsOnly_ReadsTheRoleOnceWhileTheCredentialsAreCached()
+    {
+        var middleware = CreateMiddleware(externalAdminsOnly: true);
+
+        await InvokeAsync(middleware, "u=alice&p=secret");
+        await InvokeAsync(middleware, "u=alice&p=secret");
+
+        Assert.Equal(1, _roleCount);
+        Assert.Equal(2, _forwardCount);
+    }
+
+    [Fact]
+    public async Task AdminsOnly_WhenTheRoleCannotBeRead_TreatsTheUserAsNotAdmin()
+    {
+        _role = () => throw new HttpRequestException("connection reset");
+        var middleware = CreateMiddleware(externalAdminsOnly: true);
+
+        await InvokeAsync(middleware, "u=alice&p=secret");
+
+        Assert.Equal(0, _nextCount);
+        Assert.Equal(1, _forwardCount);
+    }
+
+    [Fact]
+    public async Task WithoutAdminsOnly_TheRoleIsNeverAsked()
+    {
+        var middleware = CreateMiddleware();
+
+        await InvokeAsync(middleware, "u=alice&p=secret");
+
+        Assert.Equal(0, _roleCount);
+        Assert.Equal(1, _nextCount);
+    }
+
+    private SubsonicAuthenticationMiddleware CreateMiddleware(bool externalAdminsOnly = false)
     {
         var handler = new Mock<HttpMessageHandler>();
         handler.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() =>
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
             {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/rest/getUser")
+                {
+                    _roleCount++;
+                    return _role();
+                }
+                if (path != "/rest/ping")
+                {
+                    _forwardCount++;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("library") };
+                }
                 _pingCount++;
                 return _upstream();
             });
 
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler.Object));
+        _factory = factory.Object;
 
         return new SubsonicAuthenticationMiddleware(
             _ =>
@@ -141,18 +208,26 @@ public class SubsonicAuthenticationMiddlewareTests
                 return Task.CompletedTask;
             },
             NullLogger<SubsonicAuthenticationMiddleware>.Instance,
-            Options.Create(new SubsonicSettings { Url = "http://navidrome:4533" }),
+            Options.Create(Settings(externalAdminsOnly)),
             factory.Object);
     }
 
-    private static async Task<HttpContext> InvokeAsync(SubsonicAuthenticationMiddleware middleware, string query)
+    private static SubsonicSettings Settings(bool externalAdminsOnly = false) =>
+        new() { Url = "http://navidrome:4533", ExternalAdminsOnly = externalAdminsOnly };
+
+    private static string UserResponse(bool admin) =>
+        """{"subsonic-response":{"status":"ok","user":{"username":"alice","adminRole":""" + (admin ? "true" : "false") + "}}}";
+
+    private async Task<HttpContext> InvokeAsync(SubsonicAuthenticationMiddleware middleware, string query)
     {
         var context = new DefaultHttpContext();
+        context.Request.Method = "GET";
         context.Request.Path = "/rest/getAlbumList2";
         context.Request.QueryString = new QueryString($"?{query}&v=1.16.1&f=json");
         context.Response.Body = new MemoryStream();
 
-        await middleware.InvokeAsync(context, new SubsonicRequestParser());
+        await middleware.InvokeAsync(context, new SubsonicRequestParser(),
+            new SubsonicProxyService(_factory, Options.Create(Settings()), new HttpContextAccessor()));
         return context;
     }
 
