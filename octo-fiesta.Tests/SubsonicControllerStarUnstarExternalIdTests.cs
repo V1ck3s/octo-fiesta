@@ -338,4 +338,78 @@ public class SubsonicControllerStarUnstarExternalIdTests
         // Verify that download was scheduled
         _mockDownloadService.Verify(x => x.DownloadSongToPermanentAsync("deezer", "789", It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Theory]
+    [InlineData(StorageMode.Permanent, false)]
+    [InlineData(StorageMode.Cache, false)]
+    [InlineData(StorageMode.Cache, true)]
+    public async Task Star_WithExternalSongNotLocalYet_StarsTheLocalSongOnceInLibrary(StorageMode mode, bool inCache)
+    {
+        var settings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533", StorageMode = mode });
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-song-789"))
+            .Returns((true, "deezer", "song", "789"));
+        _mockLocalLibraryService
+            .Setup(x => x.GetLocalIdForExternalSongAsync("deezer", "789"))
+            .ReturnsAsync((string?)null);
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAfterScanAsync("deezer", "789", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("local-789");
+        _mockDownloadService
+            .Setup(x => x.PermanentizeCachedSongAsync("deezer", "789", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(inCache);
+        _mockDownloadService
+            .Setup(x => x.DownloadSongToPermanentAsync("deezer", "789", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("/music/song.flac");
+
+        var relayed = new ManualResetEventSlim(false);
+        HttpRequestMessage? captured = null;
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string>
+            {
+                { "id", "ext-deezer-song-789" },
+                { "u", "alice" },
+                { "p", "secret" },
+                { "f", "json" }
+            },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            captureRequest: req => { captured = req; relayed.Set(); },
+            customSettings: settings);
+
+        await controller.Star();
+
+        Assert.True(relayed.Wait(TimeSpan.FromSeconds(2)), "The star was not forwarded to the Subsonic server.");
+        var url = captured!.RequestUri!.ToString();
+        Assert.Contains("/rest/star?", url);
+        Assert.Contains("id=local-789", url);
+        Assert.Contains("u=alice", url);
+        _mockDownloadService.Verify(
+            x => x.DownloadSongToPermanentAsync("deezer", "789", It.IsAny<CancellationToken>()),
+            inCache ? Times.Never() : Times.Once());
+    }
+
+    [Fact]
+    public async Task Star_WithExternalSongStillMissingAfterScan_DoesNotForwardTheStar()
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-song-789"))
+            .Returns((true, "deezer", "song", "789"));
+        var waited = new ManualResetEventSlim(false);
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAfterScanAsync("deezer", "789", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null)
+            .Callback(waited.Set);
+
+        HttpRequestMessage? captured = null;
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "id", "ext-deezer-song-789" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            captureRequest: req => captured = req);
+
+        await controller.Star();
+
+        Assert.True(waited.Wait(TimeSpan.FromSeconds(2)));
+        await Task.Delay(100);
+        Assert.Null(captured);
+    }
 }

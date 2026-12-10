@@ -1520,25 +1520,8 @@ public class SubsonicController : ControllerBase
                 {
                     _logger.LogInformation("Successfully permanentized cached song {Provider}:{ExternalId}", provider, externalId);
                 }
-                else
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            _logger.LogInformation("Scheduling downloading a song {Provider}:{ExternalId}", provider, externalId);
-                            await _downloadService.DownloadSongToPermanentAsync(provider, externalId, _hostApplicationLifetime.ApplicationStopping);
-                            _logger.LogInformation("Successfully downloaded song {Provider}:{ExternalId}", provider,
-                                externalId);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex,"Failed to download starred song");
-                        }
-                    });
 
-                }
-                // Return success - the song will be available locally after Navidrome scans
+                StarOnceLocalInBackground(provider, externalId, parameters, download: !permanentized);
                 return _responseBuilder.CreateResponse(format, "starred", new { });
             }
         }
@@ -1556,22 +1539,7 @@ public class SubsonicController : ControllerBase
                     "Starring external song not yet local: {Provider}:{ExternalId}, triggering download",
                     songProvider, songExternalId);
 
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await _downloadService.DownloadSongToPermanentAsync(
-                            songProvider, songExternalId, _hostApplicationLifetime.ApplicationStopping);
-                        _logger.LogInformation("Successfully downloaded starred song {Provider}:{ExternalId}",
-                            songProvider, songExternalId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to download starred song {Provider}:{ExternalId}",
-                            songProvider, songExternalId);
-                    }
-                });
-
+                StarOnceLocalInBackground(songProvider, songExternalId, parameters, download: true);
                 return _responseBuilder.CreateResponse(format, "starred", new { });
             }
 
@@ -1590,6 +1558,43 @@ public class SubsonicController : ControllerBase
         {
             return _responseBuilder.CreateError(format, 0, $"Error connecting to Subsonic server: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Stars an external song on the Subsonic server once it is in the library: the client got its
+    /// answer already, so the star is sent with its credentials after the download and the scan.
+    /// </summary>
+    private void StarOnceLocalInBackground(string provider, string externalId, Dictionary<string, string> parameters, bool download)
+    {
+        var starParameters = new Dictionary<string, string>(parameters);
+        var stopping = _hostApplicationLifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (download)
+                {
+                    await _downloadService.DownloadSongToPermanentAsync(provider, externalId, stopping);
+                    _logger.LogInformation("Successfully downloaded starred song {Provider}:{ExternalId}", provider, externalId);
+                }
+
+                var localId = await _localLibraryService.WaitForLocalIdAfterScanAsync(provider, externalId, stopping);
+                if (string.IsNullOrEmpty(localId))
+                {
+                    _logger.LogWarning("Starred song {Provider}:{ExternalId} is not in the library after the scan, star not forwarded",
+                        provider, externalId);
+                    return;
+                }
+
+                starParameters["id"] = localId;
+                await _proxyService.RelayAsync("rest/star", starParameters);
+                _logger.LogInformation("Starred {Provider}:{ExternalId} as local song {LocalId}", provider, externalId, localId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to star song {Provider}:{ExternalId}", provider, externalId);
+            }
+        });
     }
 
     /// <summary>
