@@ -17,7 +17,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
     private const string OwnedTrackId = "track-owned";
 
     private readonly string _testDownloadPath;
-    private readonly string _ownedTrackPath;
+    private string _ownedTrackPath;
 
     public BaseDownloadServiceAlbumUpgradeTests()
     {
@@ -56,6 +56,55 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Assert.Empty(service.DownloadedTrackIds);
     }
 
+    [Fact]
+    public async Task QualityUpgrade_KeepsOldFileUntilNewOneIsWritten()
+    {
+        var service = CreateService(autoUpgradeQuality: true);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal(new[] { true }, service.OldFilePresentDuringDownload);
+        Assert.False(File.Exists(_ownedTrackPath));
+        Assert.Single(Directory.GetFiles(_testDownloadPath, "*.flac", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task QualityUpgrade_WhenDownloadFails_LeavesOldFileUntouched()
+    {
+        var service = CreateService(autoUpgradeQuality: true);
+        service.FailDownload = true;
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal("mp3", File.ReadAllText(_ownedTrackPath));
+        Assert.Equal(new[] { "owned.mp3" }, Directory.GetFiles(_testDownloadPath, "*", SearchOption.AllDirectories)
+            .Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task QualityUpgrade_WithSameFileName_ReplacesFileInPlace()
+    {
+        var targetPath = PathHelper.BuildTrackPath(_testDownloadPath, CreateSong(), ".flac",
+            new SubsonicSettings().FolderTemplate, "FLAC");
+        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+        File.WriteAllText(targetPath, "old");
+        _ownedTrackPath = targetPath;
+        var service = CreateService(autoUpgradeQuality: true);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal(new[] { targetPath }, Directory.GetFiles(Path.GetDirectoryName(targetPath)!));
+        Assert.NotEqual("old", File.ReadAllText(targetPath));
+    }
+
+    private static Song CreateSong() => new()
+    {
+        ExternalId = OwnedTrackId,
+        Title = "Owned",
+        Artist = "Artist",
+        Album = "Album"
+    };
+
     private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality)
     {
         var mapping = new LocalSongMapping
@@ -66,13 +115,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             DownloadedQuality = "MP3_320"
         };
 
-        var song = new Song
-        {
-            ExternalId = OwnedTrackId,
-            Title = "Owned",
-            Artist = "Artist",
-            Album = "Album"
-        };
+        var song = CreateSong();
 
         var localLibraryServiceMock = new Mock<ILocalLibraryService>();
         localLibraryServiceMock
@@ -123,6 +166,8 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         protected override string ProviderName => Provider;
 
         public List<string> DownloadedTrackIds { get; } = new();
+        public List<bool> OldFilePresentDuringDownload { get; } = new();
+        public bool FailDownload { get; set; }
 
         public FakeAlbumUpgradeDownloadService(
             IHttpClientFactory httpClientFactory,
@@ -147,8 +192,14 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         protected override Task<DownloadResult> DownloadTrackAsync(string trackId, Song song, CancellationToken cancellationToken)
         {
             DownloadedTrackIds.Add(trackId);
+            OldFilePresentDuringDownload.Add(LocalLibraryService.GetMappingForExternalSongAsync(Provider, trackId).Result is { } m
+                && File.Exists(m.LocalPath));
+            if (FailDownload)
+            {
+                throw new HttpRequestException("download failed");
+            }
             var stream = new MemoryStream(new byte[] { 0x66, 0x4C, 0x61, 0x43 });
-            return Task.FromResult(new DownloadResult(stream, "flac", "FLAC"));
+            return Task.FromResult(new DownloadResult(stream, ".flac", "FLAC"));
         }
     }
 }
