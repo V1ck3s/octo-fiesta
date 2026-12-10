@@ -420,7 +420,7 @@ public class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
 
         var (isExternal, _, _, _) = _localLibraryService.ParseExternalId(id);
-        if (!isExternal)
+        if (!isExternal && !PlaylistCurator.IsCuratorId(id))
         {
             var result = await _proxyService.RelayAsync(endpoint, parameters);
             var contentType = result.ContentType ?? $"application/{format}";
@@ -487,6 +487,12 @@ public class SubsonicController : ControllerBase
         if (string.IsNullOrWhiteSpace(id))
         {
             return _responseBuilder.CreateError(format, 10, "Missing id parameter");
+        }
+
+        if (PlaylistCurator.IsCuratorId(id))
+        {
+            return _responseBuilder.CreateArtistResponse(format,
+                new Artist { Id = id, Name = PlaylistCurator.NameFromId(id) }, new List<Album>());
         }
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);

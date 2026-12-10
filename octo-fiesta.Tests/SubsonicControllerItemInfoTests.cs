@@ -18,7 +18,7 @@ namespace octo_fiesta.Tests;
 
 public class SubsonicControllerItemInfoTests
 {
-    private static SubsonicController CreateController(
+    internal static SubsonicController CreateController(
         Mock<ILocalLibraryService> localLibraryServiceMock,
         Mock<IMusicMetadataService> metadataServiceMock,
         string query,
@@ -79,7 +79,7 @@ public class SubsonicControllerItemInfoTests
         return controller;
     }
 
-    private static Mock<ILocalLibraryService> LibraryMock(bool isExternal, string type)
+    internal static Mock<ILocalLibraryService> LibraryMock(bool isExternal, string type)
     {
         var mock = new Mock<ILocalLibraryService>();
         mock.Setup(x => x.ParseExternalId(It.IsAny<string>()))

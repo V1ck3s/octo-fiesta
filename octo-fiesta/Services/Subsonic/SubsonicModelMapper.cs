@@ -250,13 +250,8 @@ public class SubsonicModelMapper
     /// </summary>
     private Dictionary<string, object> ConvertPlaylistToAlbumJson(ExternalPlaylist playlist)
     {
-        var artistName = $"🎵 {char.ToUpper(playlist.Provider[0])}{playlist.Provider.Substring(1)}";
-        if (!string.IsNullOrEmpty(playlist.CuratorName))
-        {
-            artistName += $" {playlist.CuratorName}";
-        }
-        
-        var artistId = $"curator-{playlist.Provider}-{playlist.CuratorName?.ToLowerInvariant().Replace(" ", "-") ?? "unknown"}";
+        var artistName = PlaylistCurator.ArtistName(playlist);
+        var artistId = PlaylistCurator.ArtistId(playlist);
         
         var album = new Dictionary<string, object>
         {
@@ -292,13 +287,8 @@ public class SubsonicModelMapper
     /// </summary>
     private XElement ConvertPlaylistToAlbumXml(ExternalPlaylist playlist, XNamespace ns)
     {
-        var artistName = $"🎵 {char.ToUpper(playlist.Provider[0])}{playlist.Provider.Substring(1)}";
-        if (!string.IsNullOrEmpty(playlist.CuratorName))
-        {
-            artistName += $" {playlist.CuratorName}";
-        }
-        
-        var artistId = $"curator-{playlist.Provider}-{playlist.CuratorName?.ToLowerInvariant().Replace(" ", "-") ?? "unknown"}";
+        var artistName = PlaylistCurator.ArtistName(playlist);
+        var artistId = PlaylistCurator.ArtistId(playlist);
         
         var album = new XElement(ns + "album",
             new XAttribute("id", playlist.Id),

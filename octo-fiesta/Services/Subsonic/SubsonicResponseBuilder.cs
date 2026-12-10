@@ -245,14 +245,8 @@ public class SubsonicResponseBuilder
     {
         var totalDuration = tracks.Sum(s => s.Duration ?? 0);
         
-        // Build artist name with emoji and curator
-        var artistName = $"🎵 {char.ToUpper(playlist.Provider[0])}{playlist.Provider.Substring(1)}";
-        if (!string.IsNullOrEmpty(playlist.CuratorName))
-        {
-            artistName += $" {playlist.CuratorName}";
-        }
-        
-        var artistId = $"curator-{playlist.Provider}-{playlist.CuratorName?.ToLowerInvariant().Replace(" ", "-") ?? "unknown"}";
+        var artistName = PlaylistCurator.ArtistName(playlist);
+        var artistId = PlaylistCurator.ArtistId(playlist);
         
         if (format == "json")
         {

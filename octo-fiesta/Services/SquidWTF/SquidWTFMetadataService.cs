@@ -1134,6 +1134,8 @@ public class SquidWTFMetadataService : IMusicMetadataService
             Name = playlist.Title ?? "",
             CuratorName = playlist.Creator?.Name,
             Provider = "squidwtf",
+            // Only the Tidal source has playlists
+            Source = "tidal",
             ExternalId = playlist.Uuid ?? "",
             TrackCount = playlist.NumberOfTracks,
             Duration = playlist.Duration,
