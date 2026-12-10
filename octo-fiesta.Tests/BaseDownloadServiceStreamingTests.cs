@@ -502,6 +502,35 @@ public class BaseDownloadServiceStreamingTests : IDisposable
         metadata.Verify(x => x.GetSongAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    [Fact]
+    public async Task AlbumDownload_WhenListingLacksFeaturedArtists_TakesThemFromTheTrack()
+    {
+        var metadata = new Mock<IMusicMetadataService>();
+        metadata
+            .Setup(x => x.GetAlbumAsync("fake", "album"))
+            .ReturnsAsync(new Album
+            {
+                Id = "album",
+                Title = "Album",
+                Artist = "Artist",
+                Songs = [new Song { ExternalId = "a", Title = "A", Artist = "Artist", Album = "Album", Artists = [new Artist { Name = "Artist" }] }]
+            });
+        metadata
+            .Setup(x => x.GetSongAsync("fake", "a"))
+            .ReturnsAsync(new Song { ExternalId = "a", Title = "A", Artists = [new Artist { Name = "Artist" }, new Artist { Name = "Guest" }] });
+        var service = CreateService(metadata);
+        service.ListingNamesEveryArtist = false;
+        var track = service.AddTrack("a", length: null);
+        await track.WriteAsync(FlacHeader);
+        await track.CompleteAsync();
+
+        service.DownloadFullAlbumInBackground("fake", "album");
+        await WaitForStatusAsync(service, "ext-fake-a", DownloadStatus.Completed);
+
+        Assert.Equal(new[] { "Artist", "Guest" }, service.RequestedSongs["a"].Artists.Select(a => a.Name));
+        Assert.Equal("Album", service.RequestedSongs["a"].Album);
+    }
+
     private FakeStreamingDownloadService CreateService(Mock<IMusicMetadataService>? metadataOverride = null, double prebufferSeconds = 0, bool streamWhileDownloading = true, int maxConcurrentDownloads = 1)
     {
         // Behaves like the real library: a registered download is found on the next lookup
@@ -591,6 +620,9 @@ public class BaseDownloadServiceStreamingTests : IDisposable
         private readonly ConcurrentDictionary<string, FakeTrack> _tracks = new();
 
         public ConcurrentBag<string> RequestedTracks { get; } = new();
+        public ConcurrentDictionary<string, Song> RequestedSongs { get; } = new();
+        public bool ListingNamesEveryArtist { get; set; } = true;
+        protected override bool AlbumListingNamesEveryArtist => ListingNamesEveryArtist;
 
         protected override string ProviderName => "fake";
 
@@ -617,6 +649,7 @@ public class BaseDownloadServiceStreamingTests : IDisposable
         protected override Task<DownloadResult> DownloadTrackAsync(string trackId, Song song, CancellationToken cancellationToken)
         {
             RequestedTracks.Add(trackId);
+            RequestedSongs[trackId] = song;
             var track = _tracks[trackId];
             return Task.FromResult(new DownloadResult(track.Stream, ".flac", "FLAC") { ContentLength = track.Length });
         }

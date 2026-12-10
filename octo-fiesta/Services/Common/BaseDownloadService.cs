@@ -811,7 +811,9 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                 }
             }
 
-            Song song = request.Metadata ?? await GetSongMetadataForTrackAsync(externalProvider, externalId);
+            Song song = request.Metadata == null ? await GetSongMetadataForTrackAsync(externalProvider, externalId)
+                : AlbumListingNamesEveryArtist ? request.Metadata
+                : await WithEveryArtistAsync(request.Metadata, externalProvider, externalId);
             var downloadResult = await DownloadTrackAsync(externalId, song, cancellationToken);
             string localPath;
             await using (downloadResult.DownloadStream)
@@ -926,6 +928,8 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                 {
                     // Find the track in the album to get full metadata including AlbumArtist
                     song = album.Songs.FirstOrDefault(s => s.ExternalId == externalId);
+                    if (song != null)
+                        KeepEveryArtist(song, tempSong);
 
                     // If track not found in album (e.g., bonus track), use tempSong with album artist
                     if (song == null && !string.IsNullOrEmpty(album.Artist))
@@ -948,6 +952,32 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         }
 
         return song;
+    }
+
+    /// <summary>
+    /// False when the provider's album listing names only the main artist of each track,
+    /// so an album download looks up each track for its featured artists.
+    /// </summary>
+    protected virtual bool AlbumListingNamesEveryArtist => true;
+
+    private async Task<Song> WithEveryArtistAsync(Song listed, string externalProvider, string externalId)
+    {
+        try
+        {
+            KeepEveryArtist(listed, await MetadataService.GetSongAsync(externalProvider, externalId));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Could not fetch the artists of {Provider}:{ExternalId}", externalProvider, externalId);
+        }
+        return listed;
+    }
+
+    private static void KeepEveryArtist(Song target, Song? single)
+    {
+        if (single == null || single.Artists.Count <= target.Artists.Count) return;
+        target.Artists = single.Artists;
+        target.Contributors = single.Contributors;
     }
 
     /// <summary>

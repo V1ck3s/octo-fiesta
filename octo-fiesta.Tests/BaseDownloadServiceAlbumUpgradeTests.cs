@@ -97,6 +97,22 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Assert.NotEqual("old", File.ReadAllText(targetPath));
     }
 
+    [Fact]
+    public async Task DownloadFullAlbum_TagsTheFeaturedArtistsTheListingLeavesOut()
+    {
+        var listed = CreateSong();
+        listed.Artists = [new Artist { Name = "Artist" }];
+        listed.AlbumId = AlbumId;
+        var single = CreateSong();
+        single.AlbumId = AlbumId;
+        single.Artists = [new Artist { Name = "Artist" }, new Artist { Name = "Guest" }];
+        var service = CreateService(autoUpgradeQuality: true, listedSong: listed, singleSong: single);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal(new[] { "Artist", "Guest" }, service.DownloadedSongs.Single().Artists.Select(a => a.Name));
+    }
+
     private static Song CreateSong() => new()
     {
         ExternalId = OwnedTrackId,
@@ -118,7 +134,8 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Assert.Equal("FLAC", service.Mapping.DownloadedQuality);
     }
 
-    private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality, StorageMode storageMode = StorageMode.Permanent)
+    private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality, StorageMode storageMode = StorageMode.Permanent,
+        Song? listedSong = null, Song? singleSong = null)
     {
         var mapping = new LocalSongMapping
         {
@@ -128,7 +145,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             DownloadedQuality = "MP3_320"
         };
 
-        var song = CreateSong();
+        var song = listedSong ?? CreateSong();
 
         var localLibraryServiceMock = new Mock<ILocalLibraryService>();
         localLibraryServiceMock
@@ -155,7 +172,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             .ReturnsAsync(new Album { Id = AlbumId, Title = "Album", Artist = "Artist", Songs = new List<Song> { song } });
         metadataServiceMock
             .Setup(x => x.GetSongAsync(Provider, OwnedTrackId))
-            .ReturnsAsync(song);
+            .ReturnsAsync(singleSong ?? song);
 
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -180,6 +197,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         protected override string ProviderName => Provider;
 
         public List<string> DownloadedTrackIds { get; } = new();
+        public List<Song> DownloadedSongs { get; } = new();
         public List<bool> OldFilePresentDuringDownload { get; } = new();
         public bool FailDownload { get; set; }
 
@@ -210,6 +228,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         protected override Task<DownloadResult> DownloadTrackAsync(string trackId, Song song, CancellationToken cancellationToken)
         {
             DownloadedTrackIds.Add(trackId);
+            DownloadedSongs.Add(song);
             OldFilePresentDuringDownload.Add(LocalLibraryService.GetMappingForExternalSongAsync(Provider, trackId).Result is { } m
                 && File.Exists(m.LocalPath));
             if (FailDownload)

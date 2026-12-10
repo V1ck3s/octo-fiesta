@@ -41,6 +41,8 @@ public class DeezerDownloadService : BaseDownloadService
 
     protected override string ProviderName => "deezer";
 
+    protected override bool AlbumListingNamesEveryArtist => false;
+
     public DeezerDownloadService(
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
