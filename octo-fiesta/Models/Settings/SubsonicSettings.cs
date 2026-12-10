@@ -267,4 +267,11 @@ public class SubsonicSettings
     /// automation, avoiding costly full library scans (e.g. Plex via Plexsonic).
     /// </summary>
     public bool DisableLibraryScan { get; set; } = false;
+
+    /// <summary>
+    /// Reverse proxies allowed to give the client address through X-Forwarded-For,
+    /// as IP addresses or CIDR ranges separated by commas (default: none)
+    /// Environment variable: TRUSTED_PROXIES
+    /// </summary>
+    public string? TrustedProxies { get; set; }
 }

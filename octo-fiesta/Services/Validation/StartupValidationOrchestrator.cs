@@ -39,6 +39,8 @@ public class StartupValidationOrchestrator : IHostedService
             WriteConfigLine("Download Mode", settings.DownloadMode.ToString());
             WriteConfigLine("Star Mode", settings.StarMode.ToString());
             WriteConfigLine("External Playlists", settings.EnableExternalPlaylists ? "Enabled" : "Disabled");
+            if (!string.IsNullOrWhiteSpace(settings.TrustedProxies))
+                WriteConfigLine("Trusted Proxies", settings.TrustedProxies);
         });
 
         // Run all validators

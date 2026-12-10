@@ -25,6 +25,8 @@ if (TidalLoginCommand.IsRequested(args))
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddTransient<ClientAddressHandler>();
+builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler<ClientAddressHandler>());
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpContextAccessor();
@@ -56,6 +58,13 @@ var subsonicSettings = new SubsonicSettings();
 builder.Configuration.GetSection("Subsonic").Bind(subsonicSettings);
 var musicService = subsonicSettings.MusicService;
 var enableExternalPlaylists = subsonicSettings.EnableExternalPlaylists;
+
+var trustedProxies = subsonicSettings.TrustedProxies;
+if (!string.IsNullOrWhiteSpace(trustedProxies))
+{
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(
+        options => TrustedProxies.Configure(options, trustedProxies));
+}
 
 // Business services
 // Registered as Singleton to share state (mappings cache, scan debounce, download tracking, rate limiting)
@@ -194,6 +203,12 @@ builder.Services.AddCors(options =>
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+// The client address behind a trusted reverse proxy is known before anything else runs
+if (!string.IsNullOrWhiteSpace(trustedProxies))
+{
+    app.UseForwardedHeaders();
+}
+
 // Enable request body buffering FIRST to allow multiple reads (for proxy forwarding)
 app.UseRequestBodyBuffering();
 
