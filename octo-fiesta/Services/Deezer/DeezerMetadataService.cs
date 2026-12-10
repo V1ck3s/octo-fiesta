@@ -294,6 +294,7 @@ public class DeezerMetadataService : IMusicMetadataService
         if (albumElement.TryGetProperty("error", out _)) return null;
         
         var album = ParseDeezerAlbum(albumElement);
+        var barcode = albumElement.TryGetProperty("upc", out var upcEl) ? upcEl.GetString() : null;
 
         // Deezer /album/{id} embeds only the first 25 tracks in tracks.data.
         // Use the tracklist endpoint and follow pagination to load all tracks.
@@ -329,6 +330,7 @@ public class DeezerMetadataService : IMusicMetadataService
                         song.TotalTracks ??= album.SongCount;
                         song.CoverArtUrl ??= album.CoverArtUrl;
                         song.CoverArtUrlLarge ??= album.CoverArtUrlLarge;
+                        song.Barcode ??= barcode;
 
                         if (ShouldIncludeSong(song))
                         {

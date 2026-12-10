@@ -92,6 +92,10 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
     /// Lazy-loaded lyrics service (optional). Used to drop a .lrc sidecar next to
     /// permanently downloaded tracks so the backing server serves synced lyrics.
     /// </summary>
+    private octo_fiesta.Services.MusicBrainz.MusicBrainzService? _musicBrainzService;
+    private octo_fiesta.Services.MusicBrainz.MusicBrainzService? MusicBrainzService
+        => _musicBrainzService ??= _serviceProvider.GetService<octo_fiesta.Services.MusicBrainz.MusicBrainzService>();
+
     private ILyricsService? _lyricsService;
     protected ILyricsService? LyricsService
         => _lyricsService ??= _serviceProvider.GetService<ILyricsService>();
@@ -1455,6 +1459,10 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         {
             Logger.LogInformation("Writing metadata to: {Path}", filePath);
 
+            var (recordingId, releaseId) = MusicBrainzService is { Enabled: true } musicBrainz
+                ? await musicBrainz.FindIdsAsync(song, cancellationToken)
+                : (null, null);
+
             using var tagFile = TagLib.File.Create(filePath);
             Logger.LogDebug("TagLib opened {File} as MIME type: {MimeType}", Path.GetFileName(filePath), tagFile.MimeType);
 
@@ -1492,6 +1500,11 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
 
             if (!string.IsNullOrEmpty(song.ReleaseType))
                 tagFile.Tag.MusicBrainzReleaseType = song.ReleaseType;
+
+            if (recordingId != null)
+                tagFile.Tag.MusicBrainzTrackId = recordingId;
+            if (releaseId != null)
+                tagFile.Tag.MusicBrainzReleaseId = releaseId;
 
             NativeMetadataTags.Write(tagFile, song);
 

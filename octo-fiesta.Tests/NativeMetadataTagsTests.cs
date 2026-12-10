@@ -1,3 +1,5 @@
+using Moq;
+using Moq.Protected;
 using octo_fiesta.Models.Domain;
 using octo_fiesta.Services.Common;
 
@@ -65,6 +67,42 @@ public class NativeMetadataTagsTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MusicBrainzIdsAreWrittenOnlyWhenTheLookupIsOn(bool lookup)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".flac");
+        File.WriteAllBytes(path, Convert.FromBase64String(SilentFlac));
+        var handler = new Moq.Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", Moq.Protected.ItExpr.IsAny<HttpRequestMessage>(), Moq.Protected.ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.RequestUri!.AbsolutePath.Contains("/isrc/")
+                    ? "{\"recordings\":[{\"id\":\"rec-1\"}]}"
+                    : "{\"releases\":[{\"id\":\"rel-1\",\"barcode\":\"0012345678901\"}]}")
+            });
+        var factory = new Moq.Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(Moq.It.IsAny<string>())).Returns(new HttpClient(handler.Object));
+        var musicBrainz = new octo_fiesta.Services.MusicBrainz.MusicBrainzService(factory.Object,
+            Microsoft.Extensions.Options.Options.Create(new octo_fiesta.Models.Settings.SubsonicSettings { MusicBrainzLookup = lookup }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<octo_fiesta.Services.MusicBrainz.MusicBrainzService>.Instance);
+        var services = new Moq.Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(octo_fiesta.Services.MusicBrainz.MusicBrainzService))).Returns(musicBrainz);
+        try
+        {
+            await new MetadataWriter(services.Object).Write(path, new Song
+            {
+                Title = "Song", Artist = "Artist", Album = "Album", Isrc = "GBTEST000001", Barcode = "0012345678901"
+            });
+            using var reread = TagLib.File.Create(path);
+            Assert.Equal(lookup ? "rec-1" : null, reread.Tag.MusicBrainzTrackId);
+            Assert.Equal(lookup ? "rel-1" : null, reread.Tag.MusicBrainzReleaseId);
+        }
+        finally { File.Delete(path); }
+    }
+
     private const string SilentFlac = "ZkxhQwAAACIBuQG5AAANAAANCsRA8AAAAbnl+CiEcM+L0UCXUFCB5jQfhAAADgYAAABmZm1wZWcAAAAA//h5CAABuFUAAACMQw==";
 
     // Three silent MPEG frames generated with ffmpeg
@@ -78,11 +116,11 @@ public class NativeMetadataTagsTests
 
     private sealed class MetadataWriter : BaseDownloadService
     {
-        internal MetadataWriter() : base(Moq.Mock.Of<IHttpClientFactory>(),
+        internal MetadataWriter(IServiceProvider? services = null) : base(Moq.Mock.Of<IHttpClientFactory>(),
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             Moq.Mock.Of<octo_fiesta.Services.Local.ILocalLibraryService>(),
             Moq.Mock.Of<octo_fiesta.Services.IMusicMetadataService>(), new octo_fiesta.Models.Settings.SubsonicSettings(),
-            Moq.Mock.Of<IServiceProvider>(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) { }
+            services ?? Moq.Mock.Of<IServiceProvider>(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) { }
         protected override string ProviderName => "qobuz";
         public override Task<bool> IsAvailableAsync() => Task.FromResult(true);
         protected override string? ExtractExternalIdFromAlbumId(string albumId) => albumId;

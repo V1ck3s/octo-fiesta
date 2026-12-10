@@ -295,4 +295,12 @@ public class SubsonicSettings
     /// Environment variable: METADATA_CACHE_MINUTES
     /// </summary>
     public int MetadataCacheMinutes { get; set; } = 10;
+
+    /// <summary>
+    /// Look up each downloaded track on MusicBrainz and write its recording and release ids
+    /// in the tags (default: false). MusicBrainz allows one request per second, so each track
+    /// takes about a second longer to be written.
+    /// Environment variable: MUSICBRAINZ_LOOKUP
+    /// </summary>
+    public bool MusicBrainzLookup { get; set; } = false;
 }

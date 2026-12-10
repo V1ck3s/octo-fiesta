@@ -89,6 +89,17 @@ builder.Services.AddHttpClient(LrclibLyricsService.HttpClientName, client =>
         "octo-fiesta (https://github.com/V1ck3s/octo-fiesta)");
 });
 
+// MusicBrainz ids for downloaded tracks. Always registered; gated at runtime by MusicBrainzLookup.
+builder.Services.AddSingleton<octo_fiesta.Services.MusicBrainz.MusicBrainzService>();
+builder.Services.AddHttpClient(octo_fiesta.Services.MusicBrainz.MusicBrainzService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    // MusicBrainz etiquette: name the app, its version and a contact
+    var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        $"octo-fiesta/{version} ( https://github.com/V1ck3s/octo-fiesta )");
+});
+
 // Register music service based on configuration
 // IMPORTANT: Primary service MUST be registered LAST because ASP.NET Core DI
 // will use the last registered implementation when injecting IMusicMetadataService/IDownloadService

@@ -61,6 +61,8 @@ services:
       - Subsonic__ReuseLibraryTracks=${REUSE_LIBRARY_TRACKS:-true}
       # Minutes the provider's answers are kept in memory, 0 to ask it every time (default: 10)
       - Subsonic__MetadataCacheMinutes=${METADATA_CACHE_MINUTES:-10}
+      # Write MusicBrainz ids in the tags of downloaded tracks (default: false)
+      - Subsonic__MusicBrainzLookup=${MUSICBRAINZ_LOOKUP:-false}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}

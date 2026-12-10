@@ -356,7 +356,7 @@ public class DeezerMetadataServiceTests
     }
 
     [Fact]
-    public async Task GetAlbumAsync_TracksCarryTheirIsrc()
+    public async Task GetAlbumAsync_TracksCarryTheirIsrcAndTheAlbumBarcode()
     {
         SetupSequentialHttpResponses(
             """{"id":456789,"title":"Test Album","upc":"886449399895","artist":{"id":123,"name":"Test Artist"},"tracklist":"https://api.deezer.com/album/456789/tracks"}""",
@@ -365,6 +365,7 @@ public class DeezerMetadataServiceTests
         var result = await _service.GetAlbumAsync("deezer", "456789");
 
         Assert.Equal("USSM12103949", result!.Songs.Single().Isrc);
+        Assert.Equal("886449399895", result.Songs.Single().Barcode);
     }
 
     [Fact]
