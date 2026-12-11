@@ -113,6 +113,34 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Assert.Equal(new[] { "Artist", "Guest" }, service.DownloadedSongs.Single().Artists.Select(a => a.Name));
     }
 
+    [Fact]
+    public async Task QualityUpgrade_WhenTheProviderHasNothingBetter_IsNotTriedAgain()
+    {
+        var service = CreateService(autoUpgradeQuality: true);
+        service.ServedQuality = "MP3_320";
+
+        await service.DownloadAlbumAsync(AlbumId);
+        Assert.Equal("FLAC", service.Mapping.UpgradeUnavailableFor);
+
+        // A fresh service stands for a restart: only the saved mapping remembers the attempt
+        var afterRestart = CreateService(autoUpgradeQuality: true, mapping: service.Mapping);
+        await afterRestart.DownloadAlbumAsync(AlbumId);
+
+        Assert.Single(service.DownloadedTrackIds);
+        Assert.Empty(afterRestart.DownloadedTrackIds);
+    }
+
+    [Fact]
+    public async Task QualityUpgrade_IsTriedAgainOnceTheTargetChanges()
+    {
+        var service = CreateService(autoUpgradeQuality: true);
+        service.Mapping.UpgradeUnavailableFor = "FLAC_24";
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Single(service.DownloadedTrackIds);
+    }
+
     private static Song CreateSong() => new()
     {
         ExternalId = OwnedTrackId,
@@ -135,9 +163,9 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
     }
 
     private FakeAlbumUpgradeDownloadService CreateService(bool autoUpgradeQuality, StorageMode storageMode = StorageMode.Permanent,
-        Song? listedSong = null, Song? singleSong = null)
+        Song? listedSong = null, Song? singleSong = null, LocalSongMapping? mapping = null)
     {
-        var mapping = new LocalSongMapping
+        mapping ??= new LocalSongMapping
         {
             ExternalProvider = Provider,
             ExternalId = OwnedTrackId,
@@ -161,6 +189,10 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
                 mapping.LocalPath = localPath;
                 mapping.DownloadedQuality = quality;
             })
+            .Returns(Task.CompletedTask);
+        localLibraryServiceMock
+            .Setup(x => x.MarkUpgradeUnavailableAsync(Provider, OwnedTrackId, It.IsAny<string>()))
+            .Callback<string, string, string>((_, _, target) => mapping.UpgradeUnavailableFor = target)
             .Returns(Task.CompletedTask);
         localLibraryServiceMock
             .Setup(x => x.TriggerLibraryScanAsync())
@@ -200,6 +232,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         public List<Song> DownloadedSongs { get; } = new();
         public List<bool> OldFilePresentDuringDownload { get; } = new();
         public bool FailDownload { get; set; }
+        public string ServedQuality { get; set; } = "FLAC";
 
         public FakeAlbumUpgradeDownloadService(
             LocalSongMapping mapping,
@@ -236,7 +269,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
                 throw new HttpRequestException("download failed");
             }
             var stream = new MemoryStream(new byte[] { 0x66, 0x4C, 0x61, 0x43 });
-            return Task.FromResult(new DownloadResult(stream, ".flac", "FLAC"));
+            return Task.FromResult(new DownloadResult(stream, ".flac", ServedQuality));
         }
     }
 }

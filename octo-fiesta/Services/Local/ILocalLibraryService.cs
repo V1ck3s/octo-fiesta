@@ -33,6 +33,12 @@ public interface ILocalLibraryService
     /// Gets the full mapping for an external song (includes quality info)
     /// </summary>
     Task<LocalSongMapping?> GetMappingForExternalSongAsync(string externalProvider, string externalId);
+
+    /// <summary>
+    /// Remembers that the provider has nothing better than the downloaded file at this target
+    /// quality, so the track is not downloaded again for nothing, even after a restart
+    /// </summary>
+    Task MarkUpgradeUnavailableAsync(string externalProvider, string externalId, string targetQuality);
     
     /// <summary>
     /// Gets the mapping between external ID and local ID

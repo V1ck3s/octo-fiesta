@@ -296,6 +296,25 @@ public class LocalLibraryService : ILocalLibraryService
         }
     }
     
+    public async Task MarkUpgradeUnavailableAsync(string externalProvider, string externalId, string targetQuality)
+    {
+        var mappings = await LoadMappingsAsync();
+
+        await _lock.WaitAsync();
+        try
+        {
+            if (mappings.TryGetValue($"{externalProvider}:{externalId}", out var mapping))
+            {
+                mapping.UpgradeUnavailableFor = targetQuality;
+                await SaveMappingsAsync(mappings);
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<LocalSongMapping?> GetMappingForExternalSongAsync(string externalProvider, string externalId)
     {
         var mappings = await LoadMappingsAsync();
@@ -1113,4 +1132,10 @@ public class LocalSongMapping
     /// Null for legacy downloads before quality tracking was added
     /// </summary>
     public string? DownloadedQuality { get; set; }
+
+    /// <summary>
+    /// Target quality the provider had nothing better than this file for. No upgrade is tried
+    /// again until the target changes; a new download of the track clears it
+    /// </summary>
+    public string? UpgradeUnavailableFor { get; set; }
 }
