@@ -1846,7 +1846,8 @@ public class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// Updates a playlist. External song IDs are resolved to local Subsonic IDs.
+    /// Updates a playlist. External songs already in the library are added right away; the
+    /// others are downloaded and added once the library has them, as the client does not wait.
     /// </summary>
     [HttpGet, HttpPost]
     [Route("rest/updatePlaylist")]
@@ -1854,36 +1855,83 @@ public class SubsonicController : ControllerBase
     public async Task<IActionResult> UpdatePlaylist()
     {
         var parameters = await ExtractAllParameters();
-        var format = parameters.GetValueOrDefault("f", "xml");
+        var pending = await ReplaceExternalSongIdsAsync(parameters, "songIdToAdd");
+        return await RelayPlaylistChangeAsync("rest/updatePlaylist", parameters, pending);
+    }
 
-        if (parameters.TryGetValue("songIdToAdd", out var rawSongIdToAdd) && !string.IsNullOrWhiteSpace(rawSongIdToAdd))
+    /// <summary>
+    /// Creates a playlist, or replaces its songs. External songs are handled as in updatePlaylist.
+    /// </summary>
+    [HttpGet, HttpPost]
+    [Route("rest/createPlaylist")]
+    [Route("rest/createPlaylist.view")]
+    public async Task<IActionResult> CreatePlaylist()
+    {
+        var parameters = await ExtractAllParameters();
+        var pending = await ReplaceExternalSongIdsAsync(parameters, "songId");
+        return await RelayPlaylistChangeAsync("rest/createPlaylist", parameters, pending);
+    }
+
+    /// <summary>
+    /// Puts the library id of each external song of a parameter in its place, and takes out the
+    /// external songs the library does not have yet. Those are returned, in request order.
+    /// </summary>
+    private async Task<List<string>> ReplaceExternalSongIdsAsync(Dictionary<string, string> parameters, string key)
+    {
+        var pending = new List<string>();
+        if (!parameters.TryGetValue(key, out var rawIds) || string.IsNullOrWhiteSpace(rawIds))
         {
-            var requestedSongIds = rawSongIdToAdd
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return pending;
+        }
 
-            if (requestedSongIds.Length > 0)
+        var ids = new List<string>();
+        foreach (var songId in SplitIds(rawIds))
+        {
+            var (provider, externalId) = ParseExternalSongId(songId);
+            var localId = provider == null ? songId
+                : await _localLibraryService.GetLocalIdForExternalSongAsync(provider, externalId!);
+            if (string.IsNullOrEmpty(localId))
             {
-                var resolvedSongIds = new List<string>(requestedSongIds.Length);
-
-                foreach (var songId in requestedSongIds)
-                {
-                    var resolvedId = await ResolvePlaylistSongIdAsync(songId, HttpContext.RequestAborted);
-                    if (string.IsNullOrEmpty(resolvedId))
-                    {
-                        return _responseBuilder.CreateError(format, 70,
-                            $"Could not add external song '{songId}' to playlist: local track not available");
-                    }
-
-                    resolvedSongIds.Add(resolvedId);
-                }
-
-                parameters["songIdToAdd"] = string.Join(',', resolvedSongIds);
+                pending.Add(songId);
+            }
+            else
+            {
+                ids.Add(localId);
             }
         }
 
+        if (ids.Count == 0)
+        {
+            parameters.Remove(key);
+        }
+        else
+        {
+            parameters[key] = string.Join(',', ids);
+        }
+
+        return pending;
+    }
+
+    private async Task<IActionResult> RelayPlaylistChangeAsync(string endpoint, Dictionary<string, string> parameters, List<string> pending)
+    {
+        var format = parameters.GetValueOrDefault("f", "xml");
         try
         {
-            var result = await _proxyService.RelayAsync("rest/updatePlaylist", parameters);
+            var result = await _proxyService.RelayAsync(endpoint, parameters);
+            if (pending.Count > 0)
+            {
+                var (ok, createdId) = ReadPlaylistChange(result.Body);
+                var playlistId = parameters.GetValueOrDefault("playlistId") ?? createdId;
+                if (!ok || string.IsNullOrEmpty(playlistId))
+                {
+                    _logger.LogWarning("The Subsonic server did not take the playlist change, {Count} external songs not added", pending.Count);
+                }
+                else
+                {
+                    AddToPlaylistOnceLocalInBackground(playlistId, pending, parameters);
+                }
+            }
+
             var contentType = result.ContentType ?? $"application/{format}";
             return File(result.Body, contentType);
         }
@@ -1892,6 +1940,88 @@ public class SubsonicController : ControllerBase
             return _responseBuilder.CreateError(format, 0, $"Error connecting to Subsonic server: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Whether a Subsonic response to a playlist change, JSON or XML, is a success, and the id
+    /// of the playlist it returns if any.
+    /// </summary>
+    private static (bool Ok, string? PlaylistId) ReadPlaylistChange(byte[] body)
+    {
+        try
+        {
+            if (body.Length > 0 && body[0] == (byte)'{')
+            {
+                using var doc = JsonDocument.Parse(body);
+                var response = doc.RootElement.GetProperty("subsonic-response");
+                var id = response.TryGetProperty("playlist", out var playlist) && playlist.TryGetProperty("id", out var idElement)
+                    ? idElement.ToString()
+                    : null;
+                return (response.GetProperty("status").GetString() == "ok", id);
+            }
+
+            var root = XDocument.Parse(Encoding.UTF8.GetString(body)).Root;
+            return (root?.Attribute("status")?.Value == "ok",
+                root?.Elements().FirstOrDefault(e => e.Name.LocalName == "playlist")?.Attribute("id")?.Value);
+        }
+        catch (Exception)
+        {
+            return (false, null);
+        }
+    }
+
+    /// <summary>
+    /// Downloads external songs and adds them to a playlist once the library has them, with the
+    /// credentials of the user who asked.
+    /// </summary>
+    private void AddToPlaylistOnceLocalInBackground(string playlistId, List<string> songIds, Dictionary<string, string> parameters)
+    {
+        var updateParameters = parameters
+            .Where(kv => AuthParameters.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        updateParameters["f"] = "json";
+        updateParameters["playlistId"] = playlistId;
+        var stopping = _hostApplicationLifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            var localIds = new List<string>();
+            foreach (var songId in songIds)
+            {
+                try
+                {
+                    var localId = await ResolvePlaylistSongIdAsync(songId, stopping);
+                    if (!string.IsNullOrEmpty(localId))
+                    {
+                        localIds.Add(localId);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to download {SongId} for playlist {PlaylistId}", songId, playlistId);
+                }
+            }
+
+            if (localIds.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                updateParameters["songIdToAdd"] = string.Join(',', localIds);
+                await _proxyService.RelayAsync("rest/updatePlaylist", updateParameters);
+                _logger.LogInformation("Added {Count} downloaded songs to playlist {PlaylistId}", localIds.Count, playlistId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to add downloaded songs to playlist {PlaylistId}", playlistId);
+            }
+        });
+    }
+
+    private static readonly HashSet<string> AuthParameters = new(StringComparer.Ordinal)
+    {
+        "u", "p", "t", "s", "v", "c", "apiKey"
+    };
 
     private string GetExternalPlaylistIdFromStarParameters(Dictionary<string, string> parameters)
     {
