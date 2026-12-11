@@ -1609,7 +1609,7 @@ public class SubsonicController : ControllerBase
         }
 
         // Check if this is an external song in Cache mode
-        if (_subsonicSettings.StorageMode == StorageMode.Cache && parameters.TryGetValue("id", out var id))
+        if (_subsonicSettings.StorageMode == StorageMode.Cache && parameters.TryGetValue("id", out var id) && !id.Contains(','))
         {
             var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(id);
             if (isExternal && string.Equals(type, "song", StringComparison.OrdinalIgnoreCase)
@@ -1632,21 +1632,34 @@ public class SubsonicController : ControllerBase
         var starResolution = await ResolveExternalSongIdIfPossible(parameters, "star");
         if (starResolution is { IsExternalSong: true, Resolved: false })
         {
-            // Song isn't local yet: download it. DownloadSongToPermanentAsync cascades to the
-            // full album in Album download mode.
-            var (_, songProvider, _, songExternalId) = _localLibraryService.ParseExternalId(parameters["id"]);
-            if (!string.IsNullOrEmpty(songProvider) && !string.IsNullOrEmpty(songExternalId))
+            // Songs not local yet are downloaded, and starred once in the library.
+            // DownloadSongToPermanentAsync cascades to the full album in Album download mode.
+            var ids = SplitIds(parameters["id"]);
+            foreach (var songId in ids)
             {
+                var (songProvider, songExternalId) = ParseExternalSongId(songId);
+                if (songProvider == null)
+                {
+                    continue;
+                }
+
                 _logger.LogInformation(
                     "Starring external song not yet local: {Provider}:{ExternalId}, triggering download",
                     songProvider, songExternalId);
+                StarOnceLocalInBackground(songProvider, songExternalId!, parameters, download: true);
+            }
 
-                StarOnceLocalInBackground(songProvider, songExternalId, parameters, download: true);
+            var libraryIds = ids.Where(songId => ParseExternalSongId(songId).Provider == null).ToList();
+            if (libraryIds.Count == 0 && !parameters.ContainsKey("albumId") && !parameters.ContainsKey("artistId"))
+            {
                 return _responseBuilder.CreateResponse(format, "starred", new { });
             }
 
-            return _responseBuilder.CreateError(format, 70,
-                "External song could not be starred because it is not available locally yet.");
+            parameters["id"] = string.Join(',', libraryIds);
+            if (libraryIds.Count == 0)
+            {
+                parameters.Remove("id");
+            }
         }
         
         // For non-external items or Permanent mode, relay to real Subsonic server
@@ -1899,30 +1912,58 @@ public class SubsonicController : ControllerBase
         return string.Empty;
     }
 
+    /// <summary>
+    /// Replaces the external song ids in "id" by their library ids. A client may send several ids
+    /// at once; ids that are not in the library yet are kept as they are.
+    /// </summary>
     private async Task<(bool IsExternalSong, bool Resolved)> ResolveExternalSongIdIfPossible(Dictionary<string, string> parameters, string endpoint)
     {
-        if (!parameters.TryGetValue("id", out var id) || string.IsNullOrWhiteSpace(id))
+        if (!parameters.TryGetValue("id", out var rawIds) || string.IsNullOrWhiteSpace(rawIds))
         {
             return (false, false);
         }
 
+        var ids = SplitIds(rawIds);
+        var isExternalSong = false;
+        var resolved = true;
+        for (var i = 0; i < ids.Count; i++)
+        {
+            var (provider, externalId) = ParseExternalSongId(ids[i]);
+            if (provider == null)
+            {
+                continue;
+            }
+
+            isExternalSong = true;
+            var localId = await _localLibraryService.GetLocalIdForExternalSongAsync(provider, externalId!);
+            if (string.IsNullOrEmpty(localId))
+            {
+                _logger.LogInformation("Could not resolve external {Endpoint} ID {ExternalId} to a local ID", endpoint, ids[i]);
+                resolved = false;
+                continue;
+            }
+
+            _logger.LogInformation("Resolved {Endpoint} ID {ExternalId} to local ID {LocalId}", endpoint, ids[i], localId);
+            ids[i] = localId;
+        }
+
+        parameters["id"] = string.Join(',', ids);
+        return (isExternalSong, isExternalSong && resolved);
+    }
+
+    private static List<string> SplitIds(string rawIds) =>
+        rawIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    /// <summary>
+    /// The provider and id of an external song id, or nulls for any other id.
+    /// </summary>
+    private (string? Provider, string? ExternalId) ParseExternalSongId(string id)
+    {
         var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(id);
-        if (!isExternal || !string.Equals(type, "song", StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrEmpty(provider) || string.IsNullOrEmpty(externalId))
-        {
-            return (false, false);
-        }
-
-        var localId = await _localLibraryService.GetLocalIdForExternalSongAsync(provider, externalId);
-        if (!string.IsNullOrEmpty(localId))
-        {
-            _logger.LogInformation("Resolved {Endpoint} ID {ExternalId} to local ID {LocalId}", endpoint, id, localId);
-            parameters["id"] = localId;
-            return (true, true);
-        }
-
-        _logger.LogInformation("Could not resolve external {Endpoint} ID {ExternalId} to a local ID", endpoint, id);
-        return (true, false);
+        return isExternal && string.Equals(type, "song", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(provider) && !string.IsNullOrEmpty(externalId)
+            ? (provider, externalId)
+            : (null, null);
     }
 
     private (bool IsExternalAlbum, string? Provider, string? ExternalId, string RawAlbumId) GetExternalAlbumFromStarParameters(Dictionary<string, string> parameters)

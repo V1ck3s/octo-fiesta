@@ -29,9 +29,7 @@ public class SubsonicProxyService
         string endpoint, 
         Dictionary<string, string> parameters)
     {
-        var query = string.Join("&", parameters.Select(kv => 
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        var url = $"{_subsonicSettings.Url}/{endpoint}?{query}";
+        var url = $"{_subsonicSettings.Url}/{endpoint}?{BuildQuery(parameters)}";
         
         HttpResponseMessage response = await _httpClient.GetAsync(url);
         response.EnsureSuccessStatusCode();
@@ -41,6 +39,22 @@ public class SubsonicProxyService
         
         return (body, contentType);
     }
+
+    /// <summary>
+    /// Parameters a Subsonic client may repeat, like id=a&amp;id=b. The request parser joins their
+    /// values with commas, so they are split back here for the server to read each one.
+    /// </summary>
+    internal static readonly HashSet<string> RepeatableParameters = new(StringComparer.Ordinal)
+    {
+        "id", "albumId", "artistId", "songId", "songIdToAdd", "songIndexToRemove", "time"
+    };
+
+    internal static string BuildQuery(Dictionary<string, string> parameters) =>
+        string.Join("&", parameters.SelectMany(kv =>
+            (RepeatableParameters.Contains(kv.Key)
+                ? kv.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                : new[] { kv.Value })
+            .Select(value => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(value)}")));
 
     /// <summary>
     /// Safely relays a request to the Subsonic server, returning null on failure.
@@ -223,9 +237,7 @@ public class SubsonicProxyService
             var incomingRequest = httpContext.Request;
             var outgoingResponse = httpContext.Response;
 
-            var query = string.Join("&", parameters.Select(kv => 
-                $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-            var url = $"{_subsonicSettings.Url}/rest/stream?{query}";
+            var url = $"{_subsonicSettings.Url}/rest/stream?{BuildQuery(parameters)}";
             
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
 

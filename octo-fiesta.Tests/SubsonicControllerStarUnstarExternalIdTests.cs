@@ -105,6 +105,27 @@ public class SubsonicControllerStarUnstarExternalIdTests
     }
 
     [Fact]
+    public async Task Star_WithSeveralIds_ResolvesEachAndSendsThemSeparately()
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-qobuz-song-123"))
+            .Returns((true, "qobuz", "song", "123"));
+        _mockLocalLibraryService
+            .Setup(x => x.GetLocalIdForExternalSongAsync("qobuz", "123"))
+            .ReturnsAsync("9981");
+
+        HttpRequestMessage? capturedRequest = null;
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "id", "ext-qobuz-song-123&id=lib1" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            captureRequest: req => capturedRequest = req);
+
+        await controller.Star();
+
+        Assert.Equal("?id=9981&id=lib1&f=json", capturedRequest!.RequestUri!.Query);
+    }
+
+    [Fact]
     public async Task Star_WithResolvableExternalSongId_UsesLocalId()
     {
         // Arrange

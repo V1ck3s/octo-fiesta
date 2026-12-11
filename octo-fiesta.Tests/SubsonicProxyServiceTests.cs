@@ -139,6 +139,29 @@ public class SubsonicProxyServiceTests
     }
 
     [Fact]
+    public async Task RelayAsync_SendsRepeatedIdsAsSeparateParameters()
+    {
+        HttpRequestMessage? capturedRequest = null;
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .Callback<HttpRequestMessage, CancellationToken>((req, ct) => capturedRequest = req)
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()) });
+
+        var parameters = new Dictionary<string, string>
+        {
+            { "playlistId", "p1" },
+            { "songIdToAdd", "a,b" },
+            { "comment", "rock, pop" }
+        };
+
+        await _service.RelayAsync("rest/updatePlaylist", parameters);
+
+        Assert.Equal("playlistId=p1&songIdToAdd=a&songIdToAdd=b&comment=rock%2C%20pop", capturedRequest!.RequestUri!.Query.TrimStart('?'));
+    }
+
+    [Fact]
     public async Task RelayAsync_HttpError_ThrowsException()
     {
         // Arrange
