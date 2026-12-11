@@ -690,7 +690,11 @@ public class LocalLibraryService : ILocalLibraryService
         await File.WriteAllTextAsync(_mappingFilePath, json);
     }
 
-    private async Task<bool> CheckUserIsAdminAsync(SubsonicCredentials? subsonicCredentials)
+    /// <summary>
+    /// Whether the user has admin rights, or null when the server could not tell, so that it is
+    /// asked again next time.
+    /// </summary>
+    private async Task<bool?> CheckUserIsAdminAsync(SubsonicCredentials? subsonicCredentials)
     {
         try
         {
@@ -703,7 +707,7 @@ public class LocalLibraryService : ILocalLibraryService
             var url = $"{_subsonicSettings.Url}/rest/getUser?f=json&username={Uri.EscapeDataString(subsonicCredentials!.Username)}{authQuery}";
             var response = await _httpClient.GetAsync(url);
             
-            if (!response.IsSuccessStatusCode) return false;
+            if (!response.IsSuccessStatusCode) return null;
             
             var content = await response.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(content);
@@ -725,7 +729,7 @@ public class LocalLibraryService : ILocalLibraryService
             _logger.LogWarning(ex, "Failed to check user admin rights");
         }
         
-        return false;
+        return null;
     }
 
     public async Task<List<(string PlaylistId, string PlaylistName)>> FindPlaylistsContainingSongAsync(string songId)
@@ -917,13 +921,18 @@ public class LocalLibraryService : ILocalLibraryService
 
     public void SetSubsonicCredentials(Dictionary<string, string> parameters)
     {
-        if (_subsonicUserCredentials != null) return;
-        
+        // A user without admin rights cannot scan the library, so the next user to come by
+        // takes their place, until an admin does.
+        var captured = _subsonicUserCredentials;
+        if (captured != null && _userIsAdmin != false) return;
+
         var credentials = SubsonicCredentials.TryFromDictionary(parameters);
-        
+        if (captured != null && (credentials == null || credentials.Username == captured.Username)) return;
+
         if (credentials != null)
         {
             _subsonicUserCredentials = credentials;
+            _userIsAdmin = null;
             _logger.LogInformation("Subsonic credentials captured for user '{User}'", credentials.Username);
         }
         else
@@ -1106,7 +1115,6 @@ public class LocalLibraryService : ILocalLibraryService
 
     private async Task<SubsonicCredentials?> ResolveAdminCapableCredentialsAsync()
     {
-        // Check admin rights on first call
         if (_adminIsAdmin == null)
         {
             _adminIsAdmin = await CheckUserIsAdminAsync(_subsonicAdminCredentials);

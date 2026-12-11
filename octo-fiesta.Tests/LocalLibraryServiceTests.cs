@@ -206,6 +206,40 @@ public class LocalLibraryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TriggerLibraryScanAsync_AfterAUserWithoutAdminRights_ScansWithTheNextAdmin()
+    {
+        var scannedBy = new List<string>();
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) =>
+            {
+                var url = req.RequestUri?.ToString() ?? "";
+                var admin = url.Contains("u=admin").ToString().ToLowerInvariant();
+                if (url.Contains("startScan"))
+                {
+                    scannedBy.Add(url.Contains("u=admin") ? "admin" : "bob");
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(url.Contains("getUser")
+                        ? "{\"subsonic-response\":{\"status\":\"ok\",\"user\":{\"adminRole\":" + admin + "}}}"
+                        : "{\"subsonic-response\":{\"status\":\"ok\",\"scanStatus\":{\"scanning\":false,\"count\":1}}}")
+                };
+            });
+        var service = BuildService();
+
+        service.SetSubsonicCredentials(new Dictionary<string, string> { ["u"] = "bob", ["t"] = "t", ["s"] = "s", ["v"] = "1.16.1", ["c"] = "tests" });
+        Assert.False(await service.TriggerLibraryScanAsync());
+
+        service.SetSubsonicCredentials(new Dictionary<string, string> { ["u"] = "admin", ["t"] = "t", ["s"] = "s", ["v"] = "1.16.1", ["c"] = "tests" });
+        service.SetSubsonicCredentials(new Dictionary<string, string> { ["u"] = "bob", ["t"] = "t", ["s"] = "s", ["v"] = "1.16.1", ["c"] = "tests" });
+        Assert.True(await service.TriggerLibraryScanAsync());
+        Assert.Equal(new[] { "admin" }, scannedBy);
+    }
+
+    [Fact]
     public async Task GetScanStatusAsync_ReturnsScanStatus()
     {
         // Act
