@@ -141,6 +141,78 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         Assert.Single(service.DownloadedTrackIds);
     }
 
+    [Fact]
+    public async Task QualityUpgrade_KeepsTheFolderAndNameOfTheFileItReplaces()
+    {
+        File.Delete(_ownedTrackPath);
+        _ownedTrackPath = Path.Combine(_testDownloadPath, "Sorted by a tagger", "01 Owned [2001].mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(_ownedTrackPath)!);
+        File.WriteAllText(_ownedTrackPath, "mp3");
+        var service = CreateService(autoUpgradeQuality: true);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal(new[] { Path.ChangeExtension(_ownedTrackPath, ".flac") },
+            Directory.GetFiles(_testDownloadPath, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.ChangeExtension(_ownedTrackPath, ".flac"), service.Mapping.LocalPath);
+    }
+
+    [Fact]
+    public async Task QualityUpgrade_KeepsTheTagsOfTheFileItReplaces()
+    {
+        _ownedTrackPath = Path.Combine(_testDownloadPath, "owned.flac");
+        File.WriteAllBytes(_ownedTrackPath, Convert.FromBase64String(NativeMetadataTagsTests.SilentFlac));
+        using (var owned = TagLib.File.Create(_ownedTrackPath))
+        {
+            owned.Tag.Title = "Owned (2011 Remaster)";
+            owned.Tag.MusicBrainzTrackId = "mb-track";
+            owned.Tag.ReplayGainTrackGain = -7.5;
+            owned.Save();
+        }
+        var service = CreateService(autoUpgradeQuality: true);
+        service.ServedBytes = Convert.FromBase64String(NativeMetadataTagsTests.SilentFlac);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        using var upgraded = TagLib.File.Create(_ownedTrackPath);
+        Assert.Equal("Owned (2011 Remaster)", upgraded.Tag.Title);
+        Assert.Equal("mb-track", upgraded.Tag.MusicBrainzTrackId);
+        Assert.Equal(-7.5, upgraded.Tag.ReplayGainTrackGain);
+        Assert.Equal("Album", upgraded.Tag.Album);
+        Assert.Equal("FLAC", service.Mapping.DownloadedQuality);
+    }
+
+    [Fact]
+    public async Task QualityUpgrade_OfAnotherLength_KeepsTheFileItWouldReplace()
+    {
+        File.Delete(_ownedTrackPath);
+        _ownedTrackPath = Path.Combine(_testDownloadPath, "owned.flac");
+        var owned = Convert.FromBase64String(NativeMetadataTagsTests.SilentFlac);
+        SetFlacLength(owned, TimeSpan.FromMinutes(4));
+        File.WriteAllBytes(_ownedTrackPath, owned);
+        var service = CreateService(autoUpgradeQuality: true);
+        service.ServedBytes = Convert.FromBase64String(NativeMetadataTagsTests.SilentFlac);
+
+        await service.DownloadAlbumAsync(AlbumId);
+
+        Assert.Equal(owned, File.ReadAllBytes(_ownedTrackPath));
+        Assert.Single(Directory.GetFiles(_testDownloadPath, "*", SearchOption.AllDirectories));
+        Assert.Equal("MP3_320", service.Mapping.DownloadedQuality);
+        Assert.Equal("FLAC", service.Mapping.UpgradeUnavailableFor);
+    }
+
+    /// <summary>
+    /// Rewrites the sample count in a FLAC STREAMINFO block, which is where its length is read from.
+    /// </summary>
+    private static void SetFlacLength(byte[] flac, TimeSpan length)
+    {
+        var packed = 0UL;
+        for (var i = 0; i < 8; i++) packed = (packed << 8) | flac[18 + i];
+        var sampleRate = packed >> 44;
+        packed = (packed & ~0xFFFFFFFFFUL) | (ulong)(length.TotalSeconds * sampleRate);
+        for (var i = 7; i >= 0; i--, packed >>= 8) flac[18 + i] = (byte)packed;
+    }
+
     private static Song CreateSong() => new()
     {
         ExternalId = OwnedTrackId,
@@ -233,6 +305,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
         public List<bool> OldFilePresentDuringDownload { get; } = new();
         public bool FailDownload { get; set; }
         public string ServedQuality { get; set; } = "FLAC";
+        public byte[] ServedBytes { get; set; } = { 0x66, 0x4C, 0x61, 0x43 };
 
         public FakeAlbumUpgradeDownloadService(
             LocalSongMapping mapping,
@@ -268,7 +341,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             {
                 throw new HttpRequestException("download failed");
             }
-            var stream = new MemoryStream(new byte[] { 0x66, 0x4C, 0x61, 0x43 });
+            var stream = new MemoryStream(ServedBytes);
             return Task.FromResult(new DownloadResult(stream, ".flac", ServedQuality));
         }
     }
