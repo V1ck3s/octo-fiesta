@@ -25,7 +25,9 @@ public static class QualityHelper
         { "FLAC_16", 7 },
         { "FLAC_24", 8 },   // Tidal HI_RES_LOSSLESS
         { "FLAC_24_LOW", 8 },
-        { "FLAC_24_HIGH", 9 }
+        { "FLAC_24_96", 8 },   // SquidWTF Qobuz source, the same as FLAC_24_LOW
+        { "FLAC_24_HIGH", 9 },
+        { "FLAC_24_192", 9 }   // SquidWTF Qobuz source, the same as FLAC_24_HIGH
     };
 
 
