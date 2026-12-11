@@ -399,22 +399,29 @@ public class DeezerMetadataService : IMusicMetadataService
     public async Task<List<Album>> GetArtistAlbumsAsync(string externalProvider, string externalId)
     {
         if (externalProvider != "deezer") return new List<Album>();
-        
-        var url = $"{BaseUrl}/artist/{externalId}/albums";
-        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
-        if (json == null) return new List<Album>();
 
-        var result = JsonDocument.Parse(json);
-        
+        // Deezer returns 25 albums per page by default: ask for more and follow "next"
+        // so big discographies are complete.
         var albums = new List<Album>();
-        if (result.RootElement.TryGetProperty("data", out var data))
+        string? url = $"{BaseUrl}/artist/{externalId}/albums?limit=500";
+        for (var page = 0; page < 10 && !string.IsNullOrWhiteSpace(url); page++)
         {
-            foreach (var album in data.EnumerateArray())
+            var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
+            if (json == null) break;
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("data", out var data))
             {
-                albums.Add(ParseDeezerAlbum(album));
+                foreach (var album in data.EnumerateArray())
+                {
+                    albums.Add(ParseDeezerAlbum(album));
+                }
             }
+            url = doc.RootElement.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String
+                ? next.GetString()
+                : null;
         }
-        
+
         return albums;
     }
 

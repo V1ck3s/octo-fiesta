@@ -480,6 +480,37 @@ public class DeezerMetadataServiceTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task GetArtistAlbumsAsync_FollowsNextPages()
+    {
+        // Deezer pages artist albums (25 by default): a big discography must not stop at page one.
+        var requested = new List<string>();
+        var page1 = JsonSerializer.Serialize(new
+        {
+            data = new[] { new { id = 1, title = "Album 1" }, new { id = 2, title = "Album 2" } },
+            next = "https://api.deezer.com/artist/27/albums?limit=500&index=500"
+        });
+        var page2 = JsonSerializer.Serialize(new { data = new[] { new { id = 3, title = "Album 3" } } });
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                var url = request.RequestUri!.ToString();
+                requested.Add(url);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(url.Contains("index=500") ? page2 : page1)
+                };
+            });
+
+        var result = await _service.GetArtistAlbumsAsync("deezer", "27");
+
+        Assert.Equal(new[] { "Album 1", "Album 2", "Album 3" }, result.Select(a => a.Title));
+        Assert.Equal(2, requested.Count);
+        Assert.Contains("limit=500", requested[0]);
+        Assert.Contains("index=500", requested[1]);
+    }
+
     private void SetupHttpResponse(string content, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
         _httpMessageHandlerMock
