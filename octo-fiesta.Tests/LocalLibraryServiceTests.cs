@@ -1161,6 +1161,71 @@ public class LocalLibraryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AfterARetag_TheTrackIsFoundUnderItsNewLibraryId()
+    {
+        var file = Path.Combine(_testDownloadPath, "Daft Punk", "Discovery", "01 - One More Time.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "audio");
+        await _service.RegisterDownloadedSongAsync(
+            new Song { Title = "One More Time", Artist = "Daft Punk", Album = "Discovery", ExternalProvider = "deezer", ExternalId = "1" },
+            file, "MP3_320");
+
+        // Navidrome first knows the file as "old", then as "new" once a tagger has rewritten it
+        var libraryId = "old";
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) =>
+            {
+                var url = req.RequestUri?.ToString() ?? "";
+                var song = "{\"id\":\"" + libraryId + "\",\"title\":\"One More Time\",\"artist\":\"Daft Punk\",\"path\":\"Daft Punk/Discovery/01 - One More Time.flac\"}";
+                var body = url.Contains("search3") ? "{\"subsonic-response\":{\"searchResult3\":{\"song\":[" + song + "]}}}"
+                    : url.Contains("id=" + libraryId) ? "{\"subsonic-response\":{\"status\":\"ok\",\"song\":" + song + "}}"
+                    : "{\"subsonic-response\":{\"status\":\"failed\",\"error\":{\"code\":70,\"message\":\"not found\"}}}";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+            });
+
+        Assert.Equal("old", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+
+        libraryId = "new";
+        var mapping = await _service.GetMappingForLocalIdAsync("new");
+        Assert.Equal("1", mapping?.ExternalId);
+        Assert.Equal("new", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+    }
+
+    [Fact]
+    public async Task AfterARetag_TheStaleIdIsDroppedWhenTheTrackIsPlayedFromSearch()
+    {
+        var file = Path.Combine(_testDownloadPath, "Daft Punk", "Discovery", "01 - One More Time.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "audio");
+        await _service.RegisterDownloadedSongAsync(
+            new Song { Title = "One More Time", Artist = "Daft Punk", Album = "Discovery", ExternalProvider = "deezer", ExternalId = "1" },
+            file, "MP3_320");
+
+        var libraryId = "old";
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) =>
+            {
+                var url = req.RequestUri?.ToString() ?? "";
+                var song = "{\"id\":\"" + libraryId + "\",\"title\":\"One More Time\",\"artist\":\"Daft Punk\"}";
+                var body = url.Contains("search3") ? "{\"subsonic-response\":{\"searchResult3\":{\"song\":[" + song + "]}}}"
+                    : url.Contains("id=" + libraryId) ? "{\"subsonic-response\":{\"status\":\"ok\",\"song\":" + song + "}}"
+                    : "{\"subsonic-response\":{\"status\":\"failed\",\"error\":{\"code\":70,\"message\":\"not found\"}}}";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+            });
+
+        Assert.Equal("old", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+
+        libraryId = "new";
+        Assert.Equal("new", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+    }
+
+    [Fact]
     public async Task GetLocalIdForExternalSongAsync_LibraryTagsWithoutEditionLabels_ResolvesOwnedCopy()
     {
         _mockMetadataService

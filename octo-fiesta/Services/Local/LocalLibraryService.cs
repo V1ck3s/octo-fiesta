@@ -339,9 +339,17 @@ public class LocalLibraryService : ILocalLibraryService
             mapping = null;
         }
 
+        // A retag gives the track a new id in Navidrome, so the cached one is checked first
         if (!string.IsNullOrEmpty(mapping?.LocalSubsonicId))
         {
-            return mapping.LocalSubsonicId;
+            var (lookup, _) = await GetLibrarySongAsync(mapping.LocalSubsonicId);
+            if (lookup != LibrarySongLookup.Missing)
+            {
+                return mapping.LocalSubsonicId;
+            }
+
+            _logger.LogInformation("Local song {LocalId} for {Provider}:{ExternalId} is gone from the library, looking it up again",
+                mapping.LocalSubsonicId, externalProvider, externalId);
         }
 
         string? matchedId = null;
@@ -399,30 +407,28 @@ public class LocalLibraryService : ILocalLibraryService
             return File.Exists(resolved.LocalPath) ? resolved : null;
         }
 
-        // A library built by earlier versions carries no LocalSubsonicId at all, so fall back
-        // to matching on tags.
-        var unresolved = mappings.Values
-            .Where(m => string.IsNullOrEmpty(m.LocalSubsonicId))
-            .ToList();
-
-        if (unresolved.Count == 0)
-        {
-            _localIdsWithoutMapping.TryAdd(localSubsonicId, 0);
-            return null;
-        }
-
-        var tags = await GetLibrarySongTagsAsync(localSubsonicId);
-        if (tags == null)
+        var (lookup, song) = await GetLibrarySongAsync(localSubsonicId);
+        if (lookup != LibrarySongLookup.Found)
         {
             return null;
         }
 
-        var titleKey = StringNormalizer.CreateComparisonKey(tags.Value.Title);
-        var artistKey = StringNormalizer.CreateComparisonKey(tags.Value.Artist);
-
-        var match = unresolved.FirstOrDefault(m =>
-            StringNormalizer.CreateComparisonKey(m.Title) == titleKey &&
-            StringNormalizer.CreateComparisonKey(m.Artist) == artistKey);
+        // The file a retag leaves in place still gives the mapping away by its path. A file
+        // moved by a tagger is found by its tags, among mappings whose file is gone. Mappings
+        // made by earlier versions carry no LocalSubsonicId and are matched by tags too.
+        var path = ResolveMatchedSongFilePath(song);
+        var match = path == null ? null : mappings.Values.FirstOrDefault(m =>
+            string.Equals(Path.GetFullPath(m.LocalPath), Path.GetFullPath(path), StringComparison.Ordinal));
+        if (match == null)
+        {
+            var titleKey = StringNormalizer.CreateComparisonKey(song.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null);
+            var artistKey = StringNormalizer.CreateComparisonKey(song.TryGetProperty("artist", out var artistEl) ? artistEl.GetString() : null);
+            match = string.IsNullOrEmpty(titleKey) || string.IsNullOrEmpty(artistKey) ? null : mappings.Values
+                .Where(m => string.IsNullOrEmpty(m.LocalSubsonicId) || (path != null && !File.Exists(m.LocalPath)))
+                .FirstOrDefault(m =>
+                    StringNormalizer.CreateComparisonKey(m.Title) == titleKey &&
+                    StringNormalizer.CreateComparisonKey(m.Artist) == artistKey);
+        }
 
         if (match == null)
         {
@@ -436,6 +442,10 @@ public class LocalLibraryService : ILocalLibraryService
             if (mappings.TryGetValue($"{match.ExternalProvider}:{match.ExternalId}", out var mappingToUpdate))
             {
                 mappingToUpdate.LocalSubsonicId = localSubsonicId;
+                if (path != null)
+                {
+                    mappingToUpdate.LocalPath = path;
+                }
                 await SaveMappingsAsync(mappings);
             }
         }
@@ -450,7 +460,13 @@ public class LocalLibraryService : ILocalLibraryService
         return File.Exists(match.LocalPath) ? match : null;
     }
 
-    private async Task<(string Title, string Artist)?> GetLibrarySongTagsAsync(string localSubsonicId)
+    private enum LibrarySongLookup { Found, Missing, Unknown }
+
+    /// <summary>
+    /// Reads a song of the Subsonic library. Missing means the server answered that it does not
+    /// know the id; Unknown means it could not be asked.
+    /// </summary>
+    private async Task<(LibrarySongLookup Lookup, JsonElement Song)> GetLibrarySongAsync(string localSubsonicId)
     {
         try
         {
@@ -460,25 +476,28 @@ public class LocalLibraryService : ILocalLibraryService
             var response = await _httpClient.GetAsync(url);
             if (!response.IsSuccessStatusCode)
             {
-                return null;
+                return (LibrarySongLookup.Unknown, default);
             }
 
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (!doc.RootElement.TryGetProperty("subsonic-response", out var subsonicResponse) ||
-                !subsonicResponse.TryGetProperty("song", out var song))
+            if (!doc.RootElement.TryGetProperty("subsonic-response", out var subsonicResponse))
             {
-                return null;
+                return (LibrarySongLookup.Unknown, default);
             }
 
-            var title = song.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null;
-            var artist = song.TryGetProperty("artist", out var artistEl) ? artistEl.GetString() : null;
+            if (subsonicResponse.TryGetProperty("song", out var song))
+            {
+                return (LibrarySongLookup.Found, song.Clone());
+            }
 
-            return string.IsNullOrEmpty(title) || string.IsNullOrEmpty(artist) ? null : (title, artist);
+            var notFound = subsonicResponse.TryGetProperty("error", out var error)
+                && error.TryGetProperty("code", out var code) && code.TryGetInt32(out var value) && value == 70;
+            return (notFound ? LibrarySongLookup.Missing : LibrarySongLookup.Unknown, default);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Could not read library tags for {LocalId}", localSubsonicId);
-            return null;
+            _logger.LogDebug(ex, "Could not read library song {LocalId}", localSubsonicId);
+            return (LibrarySongLookup.Unknown, default);
         }
     }
 
