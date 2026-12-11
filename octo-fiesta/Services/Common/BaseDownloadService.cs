@@ -43,6 +43,9 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
     // being listened to.
     private readonly SemaphoreSlim _backgroundQueue;
 
+    // Spaces out the downloads the listener is not waiting for, before they take a slot
+    private readonly DownloadPacer _backgroundPacer;
+
     // Scratch files for progressive downloads. Kept out of the download folder so library
     // watchers never see half-written tracks.
     private static readonly string StreamingPath = Path.Combine(Path.GetTempPath(), "octo-fiesta-stream");
@@ -124,6 +127,9 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
 
         var maxConcurrentDownloads = Math.Clamp(SubsonicSettings.MaxConcurrentDownloads, 1, SubsonicSettings.MaxConcurrentDownloadsLimit);
         _backgroundQueue = new(maxConcurrentDownloads, maxConcurrentDownloads);
+        _backgroundPacer = new DownloadPacer(
+            TimeSpan.FromSeconds(Math.Max(0, SubsonicSettings.BackgroundDownloadPause)),
+            Math.Max(0, SubsonicSettings.BackgroundDownloadsPerHour));
 
         CachePath = PathHelper.GetCachePath();
 
@@ -183,7 +189,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         string localPath;
         if (!SubsonicSettings.StreamWhileDownloading)
         {
-            localPath = await DownloadSongInternalAsync(externalProvider, externalId, triggerAlbumDownload: true, cancellationToken: cancellationToken);
+            localPath = await DownloadSongInternalAsync(externalProvider, externalId, triggerAlbumDownload: true, cancellationToken: cancellationToken, kind: DownloadKind.Playback);
         }
         else
         {
@@ -298,7 +304,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             }
 
             // The file being upgraded is in the library, so its replacement goes there too, even in Cache mode
-            await DownloadSongInternalAsync(ProviderName, externalId, triggerAlbumDownload, forcePermanent: true, cancellationToken);
+            await DownloadSongInternalAsync(ProviderName, externalId, triggerAlbumDownload, forcePermanent: true, cancellationToken, kind: DownloadKind.Upgrade);
 
             var upgraded = await LocalLibraryService.GetMappingForExternalSongAsync(ProviderName, externalId);
             upgradeUnavailable = upgraded != null && IsQualityUpgradeAvailable(upgraded);
@@ -632,11 +638,14 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         }
     }
 
+    private enum DownloadKind { Background, Upgrade, Playback }
+
     /// <summary>
     /// Downloads a track in one of the MaxConcurrentDownloads slots. Joining a download already
-    /// running for the track does not take a slot.
+    /// running for the track does not take a slot. Background downloads of a track not on disk
+    /// yet, and upgrades, first wait for their turn with the pacer.
     /// </summary>
-    private async Task<string> DownloadSongInternalAsync(string externalProvider, string externalId, bool triggerAlbumDownload, bool forcePermanent = false, CancellationToken cancellationToken = default, Song? metadata = null)
+    private async Task<string> DownloadSongInternalAsync(string externalProvider, string externalId, bool triggerAlbumDownload, bool forcePermanent = false, CancellationToken cancellationToken = default, Song? metadata = null, DownloadKind kind = DownloadKind.Background)
     {
         EnsureProvider(externalProvider);
 
@@ -644,6 +653,12 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             && running.ToCache == IsCacheDownload(forcePermanent))
         {
             return await running.Completed.WaitAsync(cancellationToken);
+        }
+
+        if (_backgroundPacer.Enabled && kind != DownloadKind.Playback
+            && (kind == DownloadKind.Upgrade || await GetLocalPathIfExistsAsync(externalProvider, externalId, cancellationToken) == null))
+        {
+            await _backgroundPacer.WaitTurnAsync(cancellationToken);
         }
 
         await _backgroundQueue.WaitAsync(cancellationToken);

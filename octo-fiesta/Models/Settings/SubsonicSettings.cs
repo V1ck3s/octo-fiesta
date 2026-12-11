@@ -179,6 +179,21 @@ public class SubsonicSettings
     public const int MaxConcurrentDownloadsLimit = 5;
 
     /// <summary>
+    /// Seconds to wait between two background downloads, such as the rest of an album, a quality
+    /// upgrade, a starred album or a playlist (default: 0, no pause). The track being played
+    /// never waits for it.
+    /// Environment variable: BACKGROUND_DOWNLOAD_PAUSE
+    /// </summary>
+    public int BackgroundDownloadPause { get; set; }
+
+    /// <summary>
+    /// Most background downloads started in an hour (default: 0, no limit). The track being
+    /// played is not counted and never waits for it.
+    /// Environment variable: BACKGROUND_DOWNLOADS_PER_HOUR
+    /// </summary>
+    public int BackgroundDownloadsPerHour { get; set; }
+
+    /// <summary>
     /// Size of the covers served for external albums and songs (default: Display)
     /// Environment variable: COVER_ART_SIZE
     /// Values: "Display" (500-640 px), "Large" (the provider's largest image)

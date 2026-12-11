@@ -42,6 +42,10 @@ services:
       - Subsonic__StarMode=${STAR_MODE:-Download}
       # Maximum number of downloads running at the same time (default: 1, max: 5)
       - Subsonic__MaxConcurrentDownloads=${MAX_CONCURRENT_DOWNLOADS:-1}
+      # Seconds between two background downloads, 0 for no pause (default: 0)
+      - Subsonic__BackgroundDownloadPause=${BACKGROUND_DOWNLOAD_PAUSE:-0}
+      # Most background downloads started in an hour, 0 for no limit (default: 0)
+      - Subsonic__BackgroundDownloadsPerHour=${BACKGROUND_DOWNLOADS_PER_HOUR:-0}
       # Cover size for external content: Display (500-640 px) or Large (largest available) (default: Display)
       - Subsonic__CoverArtSize=${COVER_ART_SIZE:-Display}
       # Auto upgrade quality: re-download tracks when higher quality is available (default: false)

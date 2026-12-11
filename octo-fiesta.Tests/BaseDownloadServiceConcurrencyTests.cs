@@ -109,8 +109,28 @@ public class BaseDownloadServiceConcurrencyTests : IDisposable
         await Task.WhenAll(downloads).WaitAsync(Timeout);
     }
 
-    private GatedDownloadService CreateService(int maxConcurrentDownloads)
+    [Fact]
+    public async Task BackgroundPause_HoldsTheNextBackgroundDownloadButNotPlayback()
     {
+        var service = CreateService(maxConcurrentDownloads: 2, new SubsonicSettings { BackgroundDownloadPause = 3600 });
+        service.Release("track-1");
+        service.Release("track-2");
+        service.Release("track-3");
+
+        await service.DownloadSongAsync(Provider, "track-1").WaitAsync(Timeout);
+        var background = service.DownloadSongAsync(Provider, "track-2");
+        var (stream, _) = await service.DownloadAndStreamAsync(Provider, "track-3").WaitAsync(Timeout);
+        await stream.DisposeAsync();
+
+        Assert.False(service.HasStarted("track-2"));
+        Assert.False(background.IsCompleted);
+    }
+
+    private GatedDownloadService CreateService(int maxConcurrentDownloads, SubsonicSettings? settings = null)
+    {
+        settings ??= new SubsonicSettings();
+        settings.MaxConcurrentDownloads = maxConcurrentDownloads;
+
         var localLibraryServiceMock = new Mock<ILocalLibraryService>();
         localLibraryServiceMock
             .Setup(x => x.GetMappingForExternalSongAsync(Provider, It.IsAny<string>()))
@@ -150,7 +170,7 @@ public class BaseDownloadServiceConcurrencyTests : IDisposable
             config,
             localLibraryServiceMock.Object,
             metadataServiceMock.Object,
-            new SubsonicSettings { MaxConcurrentDownloads = maxConcurrentDownloads },
+            settings,
             new Mock<IServiceProvider>().Object,
             NullLogger.Instance);
     }
