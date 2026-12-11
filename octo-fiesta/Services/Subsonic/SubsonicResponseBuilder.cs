@@ -241,6 +241,68 @@ public class SubsonicResponseBuilder
     /// Creates a Subsonic response for a playlist represented as an album.
     /// Playlists appear as albums with genre "Playlist".
     /// </summary>
+    /// <summary>
+    /// Creates a getPlaylist response for an external playlist, its tracks as entries.
+    /// </summary>
+    public IActionResult CreatePlaylistResponse(string format, ExternalPlaylist playlist, List<Song> tracks)
+    {
+        var duration = tracks.Sum(s => s.Duration ?? 0);
+        var created = (playlist.CreatedDate ?? DateTime.UtcNow).ToUniversalTime().ToString("o");
+        var owner = playlist.CuratorName ?? PlaylistCurator.ArtistName(playlist);
+
+        if (format == "json")
+        {
+            return CreateJsonResponse(new
+            {
+                status = "ok",
+                version = SubsonicVersion,
+                playlist = new
+                {
+                    id = playlist.Id,
+                    name = playlist.Name,
+                    comment = playlist.Description ?? "",
+                    owner,
+                    @public = true,
+                    songCount = tracks.Count,
+                    duration,
+                    created,
+                    changed = created,
+                    coverArt = playlist.Id,
+                    entry = tracks.Select(s => ConvertSongToJson(s)).ToList()
+                }
+            });
+        }
+
+        var ns = XNamespace.Get(SubsonicNamespace);
+        var playlistElement = new XElement(ns + "playlist",
+            new XAttribute("id", playlist.Id),
+            new XAttribute("name", playlist.Name),
+            new XAttribute("owner", owner),
+            new XAttribute("public", "true"),
+            new XAttribute("songCount", tracks.Count),
+            new XAttribute("duration", duration),
+            new XAttribute("created", created),
+            new XAttribute("changed", created),
+            new XAttribute("coverArt", playlist.Id));
+        if (!string.IsNullOrEmpty(playlist.Description))
+        {
+            playlistElement.Add(new XAttribute("comment", playlist.Description));
+        }
+        foreach (var song in tracks)
+        {
+            var entry = ConvertSongToXml(song, ns);
+            entry.Name = ns + "entry";
+            playlistElement.Add(entry);
+        }
+
+        var doc = new XDocument(
+            new XElement(ns + "subsonic-response",
+                new XAttribute("status", "ok"),
+                new XAttribute("version", SubsonicVersion),
+                playlistElement));
+        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml; charset=utf-8" };
+    }
+
     public IActionResult CreatePlaylistAsAlbumResponse(string format, ExternalPlaylist playlist, List<Song> tracks)
     {
         var totalDuration = tracks.Sum(s => s.Duration ?? 0);

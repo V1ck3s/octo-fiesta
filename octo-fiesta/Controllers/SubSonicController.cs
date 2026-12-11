@@ -908,43 +908,10 @@ public class SubsonicController : ControllerBase
         // Check if this is an external playlist
         if (PlaylistIdHelper.IsExternalPlaylist(id))
         {
-            try
-            {
-                var (provider, externalId) = PlaylistIdHelper.ParsePlaylistId(id);
-                
-                // Get playlist metadata
-                var playlist = await _metadataService.GetPlaylistAsync(provider, externalId);
-                if (playlist == null)
-                {
-                    return _responseBuilder.CreateError(format, 70, "Playlist not found");
-                }
-                
-                // Get playlist tracks
-                var tracks = await _metadataService.GetPlaylistTracksAsync(provider, externalId);
-                
-                // Add all tracks to playlist cache so when they're played, we know they belong to this playlist
-                if (_playlistSyncService != null)
-                {
-                    foreach (var track in tracks)
-                    {
-                        if (!string.IsNullOrEmpty(track.ExternalId))
-                        {
-                            var trackId = $"ext-{provider}-{track.ExternalId}";
-                            _playlistSyncService.AddTrackToPlaylistCache(trackId, id);
-                        }
-                    }
-                    
-                    _logger.LogDebug("Added {TrackCount} tracks to playlist cache for {PlaylistId}", tracks.Count, id);
-                }
-                
-                // Convert to album response (playlist as album)
-                return _responseBuilder.CreatePlaylistAsAlbumResponse(format, playlist, tracks);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error getting playlist {Id}", id);
-                return _responseBuilder.CreateError(format, 70, "Playlist not found");
-            }
+            var (playlist, tracks) = await LoadExternalPlaylistAsync(id);
+            return playlist == null
+                ? _responseBuilder.CreateError(format, 70, "Playlist not found")
+                : _responseBuilder.CreatePlaylistAsAlbumResponse(format, playlist, tracks);
         }
 
         var (isExternal, albumProvider, albumType, albumExternalId) = _localLibraryService.ParseExternalId(id);
@@ -2050,6 +2017,65 @@ public class SubsonicController : ControllerBase
     public const int ProxyExtensionVersion = 1;
 
     // Generic endpoint to handle all subsonic API calls
+    /// <summary>
+    /// External playlists are shown as albums, but a client may also open one as a playlist.
+    /// Any other playlist is the Subsonic server's.
+    /// </summary>
+    [HttpGet, HttpPost]
+    [Route("rest/getPlaylist")]
+    [Route("rest/getPlaylist.view")]
+    public async Task<IActionResult> GetPlaylist()
+    {
+        var parameters = await ExtractAllParameters();
+        var id = parameters.GetValueOrDefault("id", "");
+        if (!PlaylistIdHelper.IsExternalPlaylist(id))
+        {
+            return await GenericEndpoint(Request.Path.Value!.TrimStart('/'));
+        }
+
+        var format = parameters.GetValueOrDefault("f", "xml");
+        var (playlist, tracks) = await LoadExternalPlaylistAsync(id);
+        return playlist == null
+            ? _responseBuilder.CreateError(format, 70, "Playlist not found")
+            : _responseBuilder.CreatePlaylistResponse(format, playlist, tracks);
+    }
+
+    private async Task<(ExternalPlaylist? Playlist, List<Song> Tracks)> LoadExternalPlaylistAsync(string id)
+    {
+        try
+        {
+            var (provider, externalId) = PlaylistIdHelper.ParsePlaylistId(id);
+            var playlist = await _metadataService.GetPlaylistAsync(provider, externalId);
+            if (playlist == null)
+            {
+                return (null, new List<Song>());
+            }
+
+            var tracks = await _metadataService.GetPlaylistTracksAsync(provider, externalId);
+
+            // Add all tracks to playlist cache so when they're played, we know they belong to this playlist
+            if (_playlistSyncService != null)
+            {
+                foreach (var track in tracks)
+                {
+                    if (!string.IsNullOrEmpty(track.ExternalId))
+                    {
+                        _playlistSyncService.AddTrackToPlaylistCache($"ext-{provider}-{track.ExternalId}", id);
+                    }
+                }
+
+                _logger.LogDebug("Added {TrackCount} tracks to playlist cache for {PlaylistId}", tracks.Count, id);
+            }
+
+            return (playlist, tracks);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting playlist {Id}", id);
+            return (null, new List<Song>());
+        }
+    }
+
     [HttpGet, HttpPost]
     [Route("{**endpoint}")]
     public async Task<IActionResult> GenericEndpoint(string endpoint)
