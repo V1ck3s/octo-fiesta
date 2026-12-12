@@ -88,6 +88,7 @@ public class DeezerMetadataServiceTests
                     nb_tracks = 12,
                     release_date = "2023-01-15",
                     cover_medium = "https://example.com/album.jpg",
+                    explicit_lyrics = true,
                     artist = new { id = 123, name = "Test Artist" }
                 }
             }
@@ -106,6 +107,7 @@ public class DeezerMetadataServiceTests
         Assert.Equal("Test Artist", result[0].Artist);
         Assert.Equal(12, result[0].SongCount);
         Assert.Equal(2023, result[0].Year);
+        Assert.True(result[0].IsExplicit);
         Assert.False(result[0].IsLocal);
     }
 
