@@ -317,4 +317,17 @@ public class SubsonicSettings
     /// Environment variable: MUSICBRAINZ_LOOKUP
     /// </summary>
     public bool MusicBrainzLookup { get; set; } = false;
+
+    /// <summary>
+    /// Add the provider's radio to the similar songs clients ask for when they start an instant
+    /// mix or a radio (default: true). Each song played from it is downloaded.
+    /// Environment variable: EXTERNAL_SIMILAR_SONGS
+    /// </summary>
+    public bool ExternalSimilarSongs { get; set; } = true;
+
+    /// <summary>
+    /// Add the provider's similar artists to the similar artists of an artist page (default: true)
+    /// Environment variable: EXTERNAL_SIMILAR_ARTISTS
+    /// </summary>
+    public bool ExternalSimilarArtists { get; set; } = true;
 }

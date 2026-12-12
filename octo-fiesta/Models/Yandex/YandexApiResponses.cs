@@ -195,6 +195,24 @@ public record YandexArtistWrapper
 }
 
 /// <summary>
+/// Artists similar to an artist, from /artists/{id}/similar.
+/// </summary>
+public record YandexSimilarArtists
+{
+    [JsonPropertyName("similarArtists")]
+    public List<YandexArtist>? SimilarArtists { get; init; }
+}
+
+/// <summary>
+/// Tracks similar to a track, from /tracks/{id}/similar.
+/// </summary>
+public record YandexSimilarTracks
+{
+    [JsonPropertyName("similarTracks")]
+    public List<YandexTrack>? SimilarTracks { get; init; }
+}
+
+/// <summary>
 /// Counts of different types of media produced by Artist.
 /// </summary>
 public record YandexArtistCounts

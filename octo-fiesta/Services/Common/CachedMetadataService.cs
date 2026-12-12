@@ -71,6 +71,15 @@ public sealed class CachedMetadataService : IMusicMetadataService
 
     public Task<ExternalPlaylist?> GetPlaylistByUrlAsync(Uri link) => Inner.GetPlaylistByUrlAsync(link);
 
+    public Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit) =>
+        GetListAsync($"similarArtists|{limit}|{externalProvider}|{externalId}", () => Inner.GetSimilarArtistsAsync(externalProvider, externalId, limit));
+
+    public Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit) =>
+        GetListAsync($"songRadio|{limit}|{externalProvider}|{externalId}", () => Inner.GetSongRadioAsync(externalProvider, externalId, limit));
+
+    public Task<List<Song>> GetArtistRadioAsync(string externalProvider, string externalId, int limit) =>
+        GetListAsync($"artistRadio|{limit}|{externalProvider}|{externalId}", () => Inner.GetArtistRadioAsync(externalProvider, externalId, limit));
+
     private async Task<List<T>> GetListAsync<T>(string key, Func<Task<List<T>>> load) =>
         await GetAsync<List<T>>(key, async () => await load(), list => list.Count > 0) ?? new List<T>();
 

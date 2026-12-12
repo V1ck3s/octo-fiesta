@@ -369,6 +369,54 @@ public class QobuzMetadataService : IMusicMetadataService
         }
     }
 
+    public async Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "qobuz") return new List<Artist>();
+
+        var items = await GetItemsAsync($"artist/getSimilarArtists?artist_id={externalId}&limit={limit}", "artists");
+        return items.Select(ParseQobuzArtist).Take(limit).ToList();
+    }
+
+    public async Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "qobuz") return new List<Song>();
+
+        var items = await GetItemsAsync($"radio/track?track_id={externalId}", "tracks");
+        return items.Select(ParseQobuzTrack).Where(ShouldIncludeSong).Take(limit).ToList();
+    }
+
+    public async Task<List<Song>> GetArtistRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "qobuz") return new List<Song>();
+
+        var items = await GetItemsAsync($"radio/artist?artist_id={externalId}", "tracks");
+        return items.Select(ParseQobuzTrack).Where(ShouldIncludeSong).Take(limit).ToList();
+    }
+
+    /// <summary>
+    /// The items of the page an API path answers under the given name, or none when it fails.
+    /// </summary>
+    private async Task<List<JsonElement>> GetItemsAsync(string path, string name)
+    {
+        try
+        {
+            var appId = await _bundleService.GetAppIdAsync();
+            using var response = await GetWithAuthAsync($"{BaseUrl}{path}&app_id={appId}");
+            if (!response.IsSuccessStatusCode) return new List<JsonElement>();
+
+            var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            return root.TryGetProperty(name, out var page) && page.TryGetProperty("items", out var items)
+                   && items.ValueKind == JsonValueKind.Array
+                ? items.EnumerateArray().ToList()
+                : new List<JsonElement>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Qobuz {Path} failed", path);
+            return new List<JsonElement>();
+        }
+    }
+
     public async Task<List<ExternalPlaylist>> SearchPlaylistsAsync(string query, int limit = 20)
     {
         try
@@ -618,13 +666,16 @@ public class QobuzMetadataService : IMusicMetadataService
             }
         }
         
-        var performerName = track.TryGetProperty("performer", out var performer)
-            ? performer.GetProperty("name").GetString() ?? ""
-            : "";
+        // Radios credit the track's artists in a list instead of a performer
+        JsonElement? performer = track.TryGetProperty("performer", out var performerEl)
+            ? performerEl
+            : track.TryGetProperty("artists", out var artistList) && artistList.ValueKind == JsonValueKind.Array
+              && artistList.GetArrayLength() > 0
+                ? artistList[0]
+                : null;
 
-        var performerRawId = track.TryGetProperty("performer", out var performerForId)
-            ? GetIdAsString(performerForId.GetProperty("id"))
-            : null;
+        var performerName = performer?.GetProperty("name").GetString() ?? "";
+        var performerRawId = performer is { } performerForId ? GetIdAsString(performerForId.GetProperty("id")) : null;
         var performerArtistId = performerRawId != null ? $"ext-qobuz-artist-{performerRawId}" : null;
 
         var albumTitle = track.TryGetProperty("album", out var album)
@@ -657,15 +708,20 @@ public class QobuzMetadataService : IMusicMetadataService
                 : null,
             Track = track.TryGetProperty("track_number", out var trackNum)
                 ? trackNum.GetInt32()
-                : null,
+                : track.TryGetProperty("physical_support", out var support) && support.TryGetProperty("track_number", out var supportTrack)
+                    ? supportTrack.GetInt32()
+                    : null,
             DiscNumber = track.TryGetProperty("media_number", out var mediaNum)
                 ? mediaNum.GetInt32()
-                : null,
+                : track.TryGetProperty("physical_support", out var supportDisc) && supportDisc.TryGetProperty("media_number", out var supportMedia)
+                    ? supportMedia.GetInt32()
+                    : null,
             CoverArtUrl = GetCoverArtUrl(track),
             IsLocal = false,
             ExternalProvider = "qobuz",
             IsExplicit = ReadParentalWarning(track),
             ExternalId = externalId,
+            Isrc = track.TryGetProperty("isrc", out var isrc) && isrc.ValueKind == JsonValueKind.String ? isrc.GetString() : null,
             ExpectedFormat = QobuzQuality.ExpectedFormat(_formatId,
                 GetMaximum(track, "maximum_bit_depth") is { } depth ? (int)depth : null,
                 GetMaximum(track, "maximum_sampling_rate"))

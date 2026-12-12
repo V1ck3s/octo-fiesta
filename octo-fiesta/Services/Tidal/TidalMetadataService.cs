@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using octo_fiesta.Models.Domain;
 using octo_fiesta.Models.Search;
@@ -245,9 +246,78 @@ public class TidalMetadataService : IMusicMetadataService
         return songs;
     }
 
+    public async Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != ProviderName) return [];
+
+        var json = await _api.GetAsync($"/artists/{externalId}/similar?limit={Math.Clamp(limit, 1, MaxPageSize)}");
+        var page = json is null ? null : Deserialize<TidalItemsResponse<TidalArtist>>(json);
+        return page?.Items?.Where(a => !string.IsNullOrEmpty(a.Name)).Take(limit).Select(MapArtist).ToList() ?? [];
+    }
+
+    /// <summary>
+    /// The track's radio mix, or its recommendations when Tidal has no mix for it.
+    /// </summary>
+    public async Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != ProviderName) return [];
+
+        var trackJson = await _api.GetAsync($"/tracks/{externalId}");
+        var track = trackJson is null ? null : Deserialize<TidalTrack>(trackJson);
+        var tracks = await GetMixTracksAsync(track?.Mixes?.GetValueOrDefault("TRACK_MIX"));
+
+        if (tracks.Count == 0)
+        {
+            var json = await _api.GetAsync($"/tracks/{externalId}/recommendations?limit={Math.Clamp(limit, 1, MaxPageSize)}");
+            var page = json is null ? null : Deserialize<TidalItemsResponse<TidalRecommendation>>(json);
+            tracks = page?.Items?.Select(i => i.Track).OfType<TidalTrack>().ToList() ?? [];
+        }
+
+        return tracks.Select(MapTrackToSong).Where(ShouldIncludeSong).Take(limit).ToList();
+    }
+
+    public async Task<List<Song>> GetArtistRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != ProviderName) return [];
+
+        var artistJson = await _api.GetAsync($"/artists/{externalId}");
+        var artist = artistJson is null ? null : Deserialize<TidalArtist>(artistJson);
+        var tracks = await GetMixTracksAsync(artist?.Mixes?.GetValueOrDefault("ARTIST_MIX"));
+
+        return tracks.Select(MapTrackToSong).Where(ShouldIncludeSong).Take(limit).ToList();
+    }
+
     #endregion
 
     #region API access
+
+    /// <summary>
+    /// The tracks of a mix, which Tidal gives as the track list module of the mix's page.
+    /// </summary>
+    private async Task<List<TidalTrack>> GetMixTracksAsync(string? mixId)
+    {
+        if (string.IsNullOrEmpty(mixId)) return [];
+
+        var json = await _api.GetAsync($"/pages/mix?mixId={Uri.EscapeDataString(mixId)}&deviceType=BROWSER");
+        if (json is null) return [];
+
+        try
+        {
+            var items = JsonNode.Parse(json)?["rows"]?.AsArray()
+                .SelectMany(row => row?["modules"]?.AsArray() ?? [])
+                .FirstOrDefault(module => (string?)module?["type"] == "TRACK_LIST")?["pagedList"]?["items"]?.AsArray();
+
+            return items?
+                .Select(item => (item?["item"] ?? item)?.Deserialize<TidalTrack>())
+                .OfType<TidalTrack>()
+                .ToList() ?? [];
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "Failed to parse the Tidal mix {MixId}", mixId);
+            return [];
+        }
+    }
 
     private async Task<TidalSearchResponse?> SearchAsync(string query, string types, int limit)
     {

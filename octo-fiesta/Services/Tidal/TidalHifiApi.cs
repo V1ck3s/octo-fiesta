@@ -67,9 +67,12 @@ public class TidalHifiApi : ITidalApi
         {
             ["search"] => await SearchAsync(Query("query"), Query("types", "TRACKS"), Query("limit", "25")),
             ["tracks", var id] => (await SendAsync($"info/?id={id}"))?["data"],
+            ["tracks", var id, "recommendations"] => (await SendAsync($"recommendations/?id={id}"))?["data"],
+            ["pages", "mix"] => MixPage((await SendAsync($"mix/?id={Uri.EscapeDataString(Query("mixId"))}"))?["items"]),
             ["albums", var id] => (await SendAsync($"album/?id={id}&limit=1"))?["data"],
             ["albums", var id, "items"] => Items((await SendAsync($"album/?id={id}&limit={Query("limit", "100")}"))?["data"]?["items"]),
             ["artists", var id] => (await SendAsync($"artist/?id={id}"))?["artist"],
+            ["artists", var id, "similar"] => Items((await SendAsync($"artist/similar/?id={id}"))?["artists"]),
             // One call gives albums, EPs and singles together
             ["artists", _, "albums"] when Query("filter") == "EPSANDSINGLES" => Items(new JsonArray()),
             ["artists", var id, "albums"] => (await SendAsync($"artist/?f={id}&skip_tracks=true"))?["albums"],
@@ -139,6 +142,22 @@ public class TidalHifiApi : ITidalApi
 
     private static JsonNode? Items(JsonNode? items)
         => items is null ? null : new JsonObject { ["items"] = items.DeepClone() };
+
+    /// <summary>
+    /// A mix's tracks put back in the page Tidal gives a mix as, its track list module.
+    /// </summary>
+    private static JsonNode? MixPage(JsonNode? items)
+        => items is null ? null : new JsonObject
+        {
+            ["rows"] = new JsonArray(new JsonObject
+            {
+                ["modules"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "TRACK_LIST",
+                    ["pagedList"] = Items(items)
+                })
+            })
+        };
 
     /// <summary>
     /// The page of a playlist's tracks, with the total Tidal gives on its items page so that

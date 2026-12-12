@@ -67,6 +67,10 @@ services:
       - Subsonic__MetadataCacheMinutes=${METADATA_CACHE_MINUTES:-10}
       # Write MusicBrainz ids in the tags of downloaded tracks (default: false)
       - Subsonic__MusicBrainzLookup=${MUSICBRAINZ_LOOKUP:-false}
+      # Add the provider's radio to instant mixes and radios started from the library (default: true)
+      - Subsonic__ExternalSimilarSongs=${EXTERNAL_SIMILAR_SONGS:-true}
+      # Add the provider's similar artists to artist pages (default: true)
+      - Subsonic__ExternalSimilarArtists=${EXTERNAL_SIMILAR_ARTISTS:-true}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}

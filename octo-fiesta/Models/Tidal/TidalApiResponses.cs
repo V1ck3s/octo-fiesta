@@ -228,6 +228,21 @@ public class TidalTrack
 
     [JsonPropertyName("album")]
     public TidalAlbum? Album { get; set; }
+
+    /// <summary>
+    /// The mixes Tidal builds from the track, by kind, such as TRACK_MIX for its radio.
+    /// </summary>
+    [JsonPropertyName("mixes")]
+    public Dictionary<string, string>? Mixes { get; set; }
+}
+
+/// <summary>
+/// A track Tidal recommends after another one.
+/// </summary>
+public class TidalRecommendation
+{
+    [JsonPropertyName("track")]
+    public TidalTrack? Track { get; set; }
 }
 
 public class TidalAlbum
@@ -282,6 +297,12 @@ public class TidalArtist
 
     [JsonPropertyName("picture")]
     public string? Picture { get; set; }
+
+    /// <summary>
+    /// The mixes Tidal builds from the artist, by kind, such as ARTIST_MIX for its radio.
+    /// </summary>
+    [JsonPropertyName("mixes")]
+    public Dictionary<string, string>? Mixes { get; set; }
 }
 
 public class TidalPlaylist

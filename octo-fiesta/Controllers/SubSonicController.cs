@@ -19,7 +19,7 @@ namespace octo_fiesta.Controllers;
 
 [ApiController]
 [Route("")]
-public class SubsonicController : ControllerBase
+public partial class SubsonicController : ControllerBase
 {
     private readonly SubsonicSettings _subsonicSettings;
     private readonly IMusicMetadataService _metadataService;
@@ -387,10 +387,10 @@ public class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// getAlbumInfo/getArtistInfo (and their ID3 variants). External ids have no record on
-    /// the backing Subsonic server, which answers "not found"; clients that fetch info
-    /// alongside the item (e.g. Music Assistant) then treat the album or artist as missing.
-    /// Info is optional metadata, so answer external ids with an empty info element.
+    /// getAlbumInfo (and its ID3 variant). External ids have no record on the backing Subsonic
+    /// server, which answers "not found"; clients that fetch info alongside the item (e.g.
+    /// Music Assistant) then treat the album as missing. Info is optional metadata, so answer
+    /// external ids with an empty info element.
     /// </summary>
     [HttpGet, HttpPost]
     [Route("rest/getAlbumInfo")]
@@ -401,16 +401,6 @@ public class SubsonicController : ControllerBase
     [Route("rest/getAlbumInfo2")]
     [Route("rest/getAlbumInfo2.view")]
     public Task<IActionResult> GetAlbumInfo2() => GetItemInfo("rest/getAlbumInfo2", "albumInfo");
-
-    [HttpGet, HttpPost]
-    [Route("rest/getArtistInfo")]
-    [Route("rest/getArtistInfo.view")]
-    public Task<IActionResult> GetArtistInfo() => GetItemInfo("rest/getArtistInfo", "artistInfo");
-
-    [HttpGet, HttpPost]
-    [Route("rest/getArtistInfo2")]
-    [Route("rest/getArtistInfo2.view")]
-    public Task<IActionResult> GetArtistInfo2() => GetItemInfo("rest/getArtistInfo2", "artistInfo2");
 
     private async Task<IActionResult> GetItemInfo(string endpoint, string elementName)
     {
@@ -595,11 +585,7 @@ public class SubsonicController : ControllerBase
             localAlbumNames.Add(StringNormalizer.CreateComparisonKey(album.Attribute("name")?.Value));
         }
 
-        var candidates = (await _metadataService.SearchArtistsAsync(artistName, 20))
-            .Where(a => !string.IsNullOrEmpty(a.ExternalId) && a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(a => a.AlbumCount ?? 0)
-            .ThenByDescending(a => string.Equals(a.Name, artistName, StringComparison.Ordinal))
-            .ToList();
+        var candidates = await FindProviderArtistsAsync(artistName);
 
         var externalAlbums = new List<Album>();
         List<Album>? firstCandidateAlbums = null;
@@ -674,6 +660,16 @@ public class SubsonicController : ControllerBase
             artist = artistData
         });
     }
+
+    /// <summary>
+    /// The provider's artists named like a library artist, the one with the most albums first.
+    /// </summary>
+    private async Task<List<Artist>> FindProviderArtistsAsync(string artistName) =>
+        (await _metadataService.SearchArtistsAsync(artistName, 20))
+            .Where(a => !string.IsNullOrEmpty(a.ExternalId) && a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(a => a.AlbumCount ?? 0)
+            .ThenByDescending(a => string.Equals(a.Name, artistName, StringComparison.Ordinal))
+            .ToList();
 
     private static readonly string[] CollaborationWords = { "feat", "featuring", "ft", "with", "and", "x" };
 

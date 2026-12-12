@@ -105,7 +105,9 @@ public class SubsonicControllerItemInfoTests
     [Fact]
     public async Task GetArtistInfo2_ExternalArtist_Xml_ReturnsEmptyInfoElement()
     {
-        var controller = CreateController(LibraryMock(true, "artist"), new Mock<IMusicMetadataService>(),
+        var metadata = new Mock<IMusicMetadataService>();
+        metadata.Setup(m => m.GetSimilarArtistsAsync("qobuz", "123", 20)).ReturnsAsync(new List<octo_fiesta.Models.Domain.Artist>());
+        var controller = CreateController(LibraryMock(true, "artist"), metadata,
             "?id=ext-qobuz-artist-123", out var capturedProxyUrls);
 
         var result = await controller.GetArtistInfo2();

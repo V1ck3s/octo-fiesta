@@ -554,7 +554,7 @@ public class LocalLibraryService : ILocalLibraryService
     /// Reads the tags of a Subsonic song element, including the OpenSubsonic "artists" and
     /// "isrc" arrays when the server provides them.
     /// </summary>
-    private static TrackInfo ReadTrackInfo(JsonElement song)
+    internal static TrackInfo ReadTrackInfo(JsonElement song)
     {
         string? GetString(string name) =>
             song.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;

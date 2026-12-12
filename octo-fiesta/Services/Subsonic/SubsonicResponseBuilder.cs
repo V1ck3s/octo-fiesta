@@ -428,6 +428,64 @@ public class SubsonicResponseBuilder
     }
 
     /// <summary>
+    /// Creates a response holding a list of songs under the given element (e.g. similarSongs).
+    /// </summary>
+    public IActionResult CreateSongListResponse(string format, string elementName, List<Song> songs)
+    {
+        if (format == "json")
+        {
+            return CreateJsonResponse(new Dictionary<string, object>
+            {
+                ["status"] = "ok",
+                ["version"] = SubsonicVersion,
+                [elementName] = new { song = songs.Select(ConvertSongToJson).ToList() }
+            });
+        }
+
+        var ns = XNamespace.Get(SubsonicNamespace);
+        return CreateXmlResponse(new XElement(ns + elementName, songs.Select(s => ConvertSongToXml(s, ns))));
+    }
+
+    /// <summary>
+    /// Creates an artistInfo (or artistInfo2) response that only lists similar artists.
+    /// </summary>
+    public IActionResult CreateArtistInfoResponse(string format, string elementName, List<Artist> similarArtists)
+    {
+        if (format == "json")
+        {
+            return CreateJsonResponse(new Dictionary<string, object>
+            {
+                ["status"] = "ok",
+                ["version"] = SubsonicVersion,
+                [elementName] = new { similarArtist = similarArtists.Select(ConvertArtistToJson).ToList() }
+            });
+        }
+
+        var ns = XNamespace.Get(SubsonicNamespace);
+        return CreateXmlResponse(new XElement(ns + elementName, similarArtists.Select(a => ConvertSimilarArtistToXml(a, ns))));
+    }
+
+    /// <summary>
+    /// An artist as an artistInfo element lists it among its similar artists.
+    /// </summary>
+    public XElement ConvertSimilarArtistToXml(Artist artist, XNamespace ns)
+    {
+        var element = ConvertArtistToXml(artist, ns);
+        element.Name = ns + "similarArtist";
+        return element;
+    }
+
+    private static IActionResult CreateXmlResponse(XElement content)
+    {
+        var doc = new XDocument(
+            new XElement(content.Name.Namespace + "subsonic-response",
+                new XAttribute("status", "ok"),
+                new XAttribute("version", SubsonicVersion),
+                content));
+        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml; charset=utf-8" };
+    }
+
+    /// <summary>
     /// Creates a JSON Subsonic response with "subsonic-response" key (with hyphen).
     /// </summary>
     public IActionResult CreateJsonResponse(object responseContent)
