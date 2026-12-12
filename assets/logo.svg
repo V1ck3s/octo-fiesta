@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Octo-Fiesta logo">
+  <rect width="512" height="512" rx="112" fill="#1c1838"/>
+  <g transform="translate(256 256) scale(0.9) translate(-256 -262)">
+    <!-- head -->
+    <path d="M136 262 C 136 166 190 108 256 108 C 322 108 376 166 376 262 Z" fill="#ff5d7d"/>
+    <circle cx="214" cy="206" r="17" fill="#1c1838"/>
+    <circle cx="298" cy="206" r="17" fill="#1c1838"/>
+    <!-- headphones, cut out from the head by a line of the background colour -->
+    <g fill="#ece8ff" stroke="#1c1838" stroke-width="10" paint-order="stroke">
+      <path d="M124 200 C 124 122 182 76 256 76 C 330 76 388 122 388 200" fill="none" stroke="#ece8ff" stroke-width="22" stroke-linecap="round"/>
+      <rect x="98" y="172" width="52" height="96" rx="22"/>
+      <rect x="362" y="172" width="52" height="96" rx="22"/>
+    </g>
+    <!-- tentacles: the outer ones curl, the inner ones are equalizer levels -->
+    <g fill="none" stroke-width="28" stroke-linecap="round">
+      <path d="M150 290 V 346 C 150 382 126 396 104 386" stroke="#ff5d7d"/>
+      <path d="M362 290 V 346 C 362 382 386 396 408 386" stroke="#ff5d7d"/>
+      <path d="M194 290 V 380" stroke="#ff8a5c"/>
+      <path d="M234 290 V 418" stroke="#ffb547"/>
+      <path d="M278 290 V 346" stroke="#ffb547"/>
+      <path d="M318 290 V 396" stroke="#ff8a5c"/>
+    </g>
+  </g>
+</svg>

@@ -1,4 +1,26 @@
-# Octo-Fiesta
+<p align="center">
+  <img src="assets/logo.svg" alt="Octo-Fiesta logo" width="140">
+</p>
+
+<h1 align="center">Octo-Fiesta</h1>
+
+<p align="center">
+  Your Navidrome library, with a whole streaming catalog behind it.
+</p>
+
+<p align="center">
+  <a href="https://github.com/V1ck3s/octo-fiesta/releases/latest"><img src="https://img.shields.io/github/v/release/V1ck3s/octo-fiesta" alt="Latest release"></a>
+  <a href="https://github.com/V1ck3s/octo-fiesta/actions/workflows/ci.yml"><img src="https://github.com/V1ck3s/octo-fiesta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://github.com/V1ck3s/octo-fiesta/pkgs/container/octo-fiesta"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&amp;logoColor=white" alt="Docker image"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="https://github.com/V1ck3s/octo-fiesta/wiki/Configuration">Configuration</a> ·
+  <a href="#compatible-clients">Compatible Clients</a> ·
+  <a href="https://github.com/V1ck3s/octo-fiesta/wiki">Wiki</a>
+</p>
 
 A Subsonic API proxy server that transparently integrates multiple music streaming providers as sources. When a song is not available in your local Navidrome library, it is automatically fetched from your configured provider, downloaded, and served to your Subsonic-compatible client. The downloaded song is then added to your library, making it available locally for future listens.
 
