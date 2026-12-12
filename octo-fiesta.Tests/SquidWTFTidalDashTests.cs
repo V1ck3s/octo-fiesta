@@ -405,6 +405,79 @@ public class SquidWTFTidalDashTests : IDisposable
         Assert.Contains("FULL_REQUIRES_SUBSCRIPTION", ex.Message);
     }
 
+    // --- hifi-api playback queue ----------------------------------------------------------
+
+    private static string LosslessTrackJson()
+    {
+        var bts = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            """{"mimeType":"audio/flac","codecs":"flac","urls":["https://cdn.example/track.flac"]}"""));
+        return $$$"""{"data":{"trackId":1,"audioQuality":"LOSSLESS","manifest":"{{{bts}}}","manifestMimeType":"application/vnd.tidal.bts"}}""";
+    }
+
+    private static HttpResponseMessage Queued(HttpRequestMessage request, string statusUrl = "/playback/requests/r1") =>
+        new(HttpStatusCode.Accepted)
+        {
+            RequestMessage = request,
+            Content = new StringContent(
+                $$"""{"status":"pending","requestId":"r1","queuePosition":1,"statusUrl":"{{statusUrl}}","cancelUrl":"/playback/requests/r1"}""",
+                Encoding.UTF8, "application/json")
+        };
+
+    [Fact]
+    public async Task GetTidalManifestAsync_QueuedByTheInstance_WaitsForTheTrack()
+    {
+        var requests = new List<string>();
+        var polls = 0;
+        var (service, _) = BuildService(req =>
+        {
+            requests.Add($"{req.Method} {req.RequestUri!.PathAndQuery}");
+            return req.RequestUri!.AbsolutePath == "/track/" ? Queued(req)
+                : ++polls < 3 ? Queued(req)
+                : BuildResponse(HttpStatusCode.OK, LosslessTrackJson());
+        });
+        service.PlaybackQueuePollDelay = TimeSpan.FromMilliseconds(10);
+
+        var (manifest, _) = await service.GetTidalManifestAsync("1", "LOSSLESS", null, CancellationToken.None);
+
+        Assert.Equal("https://cdn.example/track.flac", manifest!.Urls![0]);
+        Assert.Equal(3, polls);
+        Assert.All(requests.Skip(1), r => Assert.Equal("GET /playback/requests/r1", r));
+    }
+
+    [Fact]
+    public async Task GetTidalManifestAsync_QueuedForTooLong_CancelsTheRequest()
+    {
+        var requests = new List<string>();
+        var (service, _) = BuildService(req =>
+        {
+            lock (requests) requests.Add($"{req.Method} {req.RequestUri!.PathAndQuery}");
+            return req.Method == HttpMethod.Delete ? BuildResponse(HttpStatusCode.OK, "{}") : Queued(req);
+        });
+        service.PlaybackQueuePollDelay = TimeSpan.FromMilliseconds(10);
+        service.PlaybackQueueTimeout = TimeSpan.FromMilliseconds(200);
+
+        await Assert.ThrowsAsync<TimeoutException>(
+            () => service.GetTidalManifestAsync("1", "LOSSLESS", null, CancellationToken.None));
+
+        Assert.Equal("DELETE /playback/requests/r1", requests[^1]);
+    }
+
+    [Fact]
+    public async Task GetTidalManifestAsync_QueueStatusOnAnotherHost_IsNotFollowed()
+    {
+        var requests = new List<string>();
+        var (service, _) = BuildService(req =>
+        {
+            requests.Add(req.RequestUri!.Host);
+            return Queued(req, "https://elsewhere.example/playback/requests/r1");
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetTidalManifestAsync("1", "LOSSLESS", null, CancellationToken.None));
+
+        Assert.Equal(new[] { "test.local" }, requests);
+    }
+
     // --- helpers --------------------------------------------------------------------------
 
     private static HttpResponseMessage BuildResponse(HttpStatusCode status, string body)

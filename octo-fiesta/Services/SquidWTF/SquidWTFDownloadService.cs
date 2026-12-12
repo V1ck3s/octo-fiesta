@@ -244,6 +244,11 @@ public class SquidWTFDownloadService : BaseDownloadService
             return request;
         }, cancellationToken);
 
+        if (response.StatusCode == System.Net.HttpStatusCode.Accepted)
+        {
+            response = await WaitForQueuedPlaybackAsync(response, trackId, cancellationToken);
+        }
+
         response.EnsureSuccessStatusCode();
 
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -312,6 +317,105 @@ public class SquidWTFDownloadService : BaseDownloadService
 
         return (manifest, quality);
     }
+
+    /// <summary>
+    /// How long a track may wait in a hifi-api playback queue. The instance drops a request
+    /// after 5 minutes.
+    /// </summary>
+    internal TimeSpan PlaybackQueueTimeout { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// Time between two looks at a queued request when the instance does not give one.
+    /// </summary>
+    internal TimeSpan PlaybackQueuePollDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    private static readonly TimeSpan MaxPlaybackQueuePollDelay = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// hifi-api answers 202 when all its playback accounts are busy, with the address where
+    /// the request can be followed. That address is polled until it gives the track. A request
+    /// given up on is cancelled, so that it does not hold an account for nothing.
+    /// </summary>
+    private async Task<HttpResponseMessage> WaitForQueuedPlaybackAsync(HttpResponseMessage accepted, string trackId, CancellationToken cancellationToken)
+    {
+        var origin = accepted.RequestMessage?.RequestUri
+            ?? throw new InvalidOperationException("The Tidal instance queued the request without saying where");
+        string? status = null;
+        string? cancel = null;
+        try
+        {
+            using var body = JsonDocument.Parse(await accepted.Content.ReadAsStringAsync(cancellationToken));
+            status = body.RootElement.TryGetProperty("statusUrl", out var statusUrl) ? statusUrl.GetString() : null;
+            cancel = body.RootElement.TryGetProperty("cancelUrl", out var cancelUrl) ? cancelUrl.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            // The Location header gives the status address too
+        }
+
+        status ??= accepted.Headers.Location?.ToString();
+        var statusUri = SameHostUri(origin, status)
+            ?? throw new InvalidOperationException("The Tidal instance queued the request without a status address on its own host");
+        var cancelUri = SameHostUri(origin, cancel) ?? statusUri;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(PlaybackQueueTimeout);
+        var response = accepted;
+        try
+        {
+            while (response.StatusCode == System.Net.HttpStatusCode.Accepted)
+            {
+                Logger.LogInformation("Track {TrackId} waits in the Tidal instance queue, position {Position}",
+                    trackId, response.Headers.TryGetValues("X-Playback-Queue-Position", out var position) ? position.First() : "?");
+
+                var delay = response.Headers.RetryAfter?.Delta ?? PlaybackQueuePollDelay;
+                await Task.Delay(delay > MaxPlaybackQueuePollDelay ? MaxPlaybackQueuePollDelay : delay, timeout.Token);
+
+                response.Dispose();
+                using var request = new HttpRequestMessage(HttpMethod.Get, statusUri);
+                request.Headers.Add(TidalClientHeader, TidalClientValue);
+                response = await _httpClient.SendAsync(request, timeout.Token);
+            }
+
+            return response;
+        }
+        catch (OperationCanceledException)
+        {
+            response.Dispose();
+            await CancelQueuedPlaybackAsync(cancelUri);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw new TimeoutException($"Track {trackId} waited more than {PlaybackQueueTimeout.TotalSeconds:0}s in the Tidal instance queue");
+        }
+    }
+
+    private async Task CancelQueuedPlaybackAsync(Uri cancelUri)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, cancelUri);
+            request.Headers.Add(TidalClientHeader, TidalClientValue);
+            using var cancelTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var _ = await _httpClient.SendAsync(request, cancelTimeout.Token);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Could not cancel the queued Tidal request {Uri}", cancelUri);
+        }
+    }
+
+    /// <summary>
+    /// The address, resolved against the instance's, when it stays on the instance's host.
+    /// </summary>
+    private static Uri? SameHostUri(Uri origin, string? address) =>
+        !string.IsNullOrEmpty(address) && Uri.TryCreate(origin, address, out var uri)
+            && string.Equals(uri.Scheme, origin.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(uri.Authority, origin.Authority, StringComparison.OrdinalIgnoreCase)
+            ? uri
+            : null;
 
     // Only flag a preview from its duration when a meaningfully longer track is expected,
     // to avoid false positives on genuinely short tracks.
