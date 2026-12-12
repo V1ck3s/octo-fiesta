@@ -59,12 +59,10 @@ public class ClientAddressForwardingTests
     {
         var options = new ForwardedHeadersOptions();
 
-        TrustedProxies.Configure(options, "10.0.0.5, 172.18.0.0/16,::1");
+        TrustedProxies.Configure(options, "10.0.0.5, 172.18.0.0/16,::1, 192.168.1.10/24");
 
         Assert.Equal(new[] { IPAddress.Parse("10.0.0.5"), IPAddress.IPv6Loopback }, options.KnownProxies);
-        Assert.Single(options.KnownNetworks);
-        Assert.Equal(IPAddress.Parse("172.18.0.0"), options.KnownNetworks[0].Prefix);
-        Assert.Equal(16, options.KnownNetworks[0].PrefixLength);
+        Assert.Equal(new[] { System.Net.IPNetwork.Parse("172.18.0.0/16"), System.Net.IPNetwork.Parse("192.168.1.0/24") }, options.KnownIPNetworks);
     }
 
     [Fact]

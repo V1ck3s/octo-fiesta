@@ -47,7 +47,7 @@ See the [Compatible Clients](https://github.com/V1ck3s/octo-fiesta/wiki/Compatib
 ### Requirements
 
 - A running [Navidrome](https://www.navidrome.org/) server (or other Subsonic-compatible server)
-- Docker and Docker Compose (recommended) or [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- Docker and Docker Compose (recommended) or [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### Docker Installation
 
