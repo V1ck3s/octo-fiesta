@@ -387,19 +387,25 @@ public class SubsonicResponseBuilder
     {
         if (format == "json")
         {
+            var artistJson = new Dictionary<string, object?>
+            {
+                ["id"] = artist.Id,
+                ["name"] = artist.Name,
+                ["coverArt"] = artist.Id,
+                ["albumCount"] = albums.Count,
+                ["artistImageUrl"] = artist.ImageUrl,
+                ["album"] = albums.Select(a => ConvertAlbumToJson(a)).ToList()
+            };
+            if (artist.Starred != null)
+            {
+                artistJson["starred"] = artist.Starred;
+            }
+
             return CreateJsonResponse(new 
             { 
                 status = "ok", 
                 version = SubsonicVersion,
-                artist = new
-                {
-                    id = artist.Id,
-                    name = artist.Name,
-                    coverArt = artist.Id,
-                    albumCount = albums.Count,
-                    artistImageUrl = artist.ImageUrl,
-                    album = albums.Select(a => ConvertAlbumToJson(a)).ToList()
-                }
+                artist = artistJson
             });
         }
         
@@ -413,6 +419,7 @@ public class SubsonicResponseBuilder
                     new XAttribute("name", artist.Name),
                     new XAttribute("coverArt", artist.Id),
                     new XAttribute("albumCount", albums.Count),
+                    artist.Starred == null ? null : new XAttribute("starred", artist.Starred),
                     albums.Select(a => ConvertAlbumToXml(a, ns))
                 )
             )

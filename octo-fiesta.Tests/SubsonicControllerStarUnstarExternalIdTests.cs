@@ -48,7 +48,8 @@ public class SubsonicControllerStarUnstarExternalIdTests
         Dictionary<string, string> queryParams,
         HttpResponseMessage proxyResponse,
         Action<HttpRequestMessage>? captureRequest = null,
-        IOptions<SubsonicSettings>? customSettings = null)
+        IOptions<SubsonicSettings>? customSettings = null,
+        Func<HttpRequestMessage, HttpResponseMessage>? respond = null)
     {
         var settingsToUse = customSettings ?? _settings;
         // We can't easily mock SubsonicProxyService (concrete class with HttpClient dependency)
@@ -61,7 +62,7 @@ public class SubsonicControllerStarUnstarExternalIdTests
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>())
             .Callback<HttpRequestMessage, CancellationToken>((req, _) => captureRequest?.Invoke(req))
-            .ReturnsAsync(proxyResponse);
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) => respond?.Invoke(req) ?? proxyResponse);
 
         var httpClient = new HttpClient(mockHttpHandler.Object);
         var mockHttpClientFactory = new Mock<IHttpClientFactory>();
@@ -102,6 +103,59 @@ public class SubsonicControllerStarUnstarExternalIdTests
         };
 
         return controller;
+    }
+
+    private const string LibraryArtists =
+        "{\"subsonic-response\":{\"status\":\"ok\",\"searchResult3\":{\"artist\":[{\"id\":\"lib-artist\",\"name\":\"Daft Punk\",\"albumCount\":3}]}}}";
+
+    private void SetupExternalArtist(string name)
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-artist-27"))
+            .Returns((true, "deezer", "artist", "27"));
+        _mockMetadataService
+            .Setup(x => x.GetArtistAsync("deezer", "27"))
+            .ReturnsAsync(new octo_fiesta.Models.Domain.Artist { Id = "ext-deezer-artist-27", Name = name });
+    }
+
+    [Theory]
+    [InlineData("star")]
+    [InlineData("unstar")]
+    public async Task StarringAnExternalArtist_StarsTheLibraryArtistOfTheSameName(string endpoint)
+    {
+        SetupExternalArtist("Daft Punk");
+        var requests = new List<string>();
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "artistId", "ext-deezer-artist-27" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK),
+            captureRequest: req => requests.Add(req.RequestUri!.PathAndQuery),
+            respond: req => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(req.RequestUri!.AbsolutePath.Contains("search3") ? LibraryArtists : "{}")
+            });
+
+        var result = endpoint == "star" ? await controller.Star() : await controller.Unstar();
+
+        Assert.IsType<FileContentResult>(result);
+        Assert.Equal($"/rest/{endpoint}?artistId=lib-artist&f=json", requests[^1]);
+    }
+
+    [Fact]
+    public async Task StarringAnExternalArtistTheLibraryLacks_ReturnsAnError()
+    {
+        SetupExternalArtist("Justice");
+        var requests = new List<string>();
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "artistId", "ext-deezer-artist-27" }, { "f", "json" } },
+            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK),
+            captureRequest: req => requests.Add(req.RequestUri!.AbsolutePath),
+            respond: _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(LibraryArtists) });
+
+        var result = await controller.Star();
+
+        var json = Assert.IsType<JsonResult>(result);
+        Assert.Contains("\"code\":70", System.Text.Json.JsonSerializer.Serialize(json.Value));
+        Assert.DoesNotContain("/rest/star", requests);
     }
 
     [Fact]

@@ -522,7 +522,8 @@ public class SubsonicController : ControllerBase
 
             // The library can hold albums the provider does not list, and a client that
             // navigated here from an external track would otherwise never see them.
-            var ownedAlbums = await GetLocalArtistAlbumsAsync(artist.Name, parameters);
+            var (ownedAlbums, starred) = await GetLocalArtistAlbumsAsync(artist.Name, parameters);
+            artist.Starred = starred;
             if (ownedAlbums.Count > 0)
             {
                 var ownedTitles = ownedAlbums
@@ -1209,22 +1210,23 @@ public class SubsonicController : ControllerBase
         => int.TryParse(element.Attribute(name)?.Value, out var value) ? value : 0;
 
     /// <summary>
-    /// Returns the albums the library owns for an artist, matched by name. Empty when the
-    /// backing Subsonic server knows no artist under that name.
+    /// Returns the albums the library owns for an artist, matched by name, and when the user
+    /// starred that artist. Empty when the backing Subsonic server knows no artist under that name.
     /// </summary>
-    private async Task<List<Album>> GetLocalArtistAlbumsAsync(string artistName, Dictionary<string, string> parameters)
+    private async Task<(List<Album> Albums, string? Starred)> GetLocalArtistAlbumsAsync(string artistName, Dictionary<string, string> parameters)
     {
         var albums = new List<Album>();
+        string? starred = null;
 
         if (string.IsNullOrWhiteSpace(artistName))
         {
-            return albums;
+            return (albums, starred);
         }
 
         var localArtistId = await FindLocalArtistIdAsync(artistName, parameters);
         if (string.IsNullOrEmpty(localArtistId))
         {
-            return albums;
+            return (albums, starred);
         }
 
         var artistParameters = BuildJsonRelayParameters(parameters);
@@ -1233,7 +1235,7 @@ public class SubsonicController : ControllerBase
         var result = await _proxyService.RelaySafeAsync("rest/getArtist", artistParameters);
         if (!result.Success || result.Body == null)
         {
-            return albums;
+            return (albums, starred);
         }
 
         try
@@ -1241,6 +1243,13 @@ public class SubsonicController : ControllerBase
             using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(result.Body));
             if (doc.RootElement.TryGetProperty("subsonic-response", out var response) &&
                 response.TryGetProperty("artist", out var artistElement) &&
+                artistElement.TryGetProperty("starred", out var starredElement))
+            {
+                starred = starredElement.GetString();
+            }
+
+            if (doc.RootElement.TryGetProperty("subsonic-response", out response) &&
+                response.TryGetProperty("artist", out artistElement) &&
                 artistElement.TryGetProperty("album", out var albumArray) &&
                 albumArray.ValueKind == JsonValueKind.Array)
             {
@@ -1259,7 +1268,7 @@ public class SubsonicController : ControllerBase
             _logger.LogDebug(ex, "Could not parse local albums of artist {ArtistName}", artistName);
         }
 
-        return albums;
+        return (albums, starred);
     }
 
     /// <summary>
@@ -1556,6 +1565,13 @@ public class SubsonicController : ControllerBase
         var parameters = await ExtractAllParameters();
         var format = parameters.GetValueOrDefault("f", "xml");
 
+        var artistNotInLibrary = await ReplaceExternalArtistIdsAsync(parameters);
+        if (artistNotInLibrary != null)
+        {
+            return _responseBuilder.CreateError(format, 70,
+                $"Artist '{artistNotInLibrary}' is not in the library, only artists of the library can be starred");
+        }
+
         // Check if this is a playlist
         var playlistId = GetExternalPlaylistIdFromStarParameters(parameters);
         if (!string.IsNullOrEmpty(playlistId) && PlaylistIdHelper.IsExternalPlaylist(playlistId))
@@ -1796,6 +1812,13 @@ public class SubsonicController : ControllerBase
     {
         var parameters = await ExtractAllParameters();
         var format = parameters.GetValueOrDefault("f", "xml");
+
+        var artistNotInLibrary = await ReplaceExternalArtistIdsAsync(parameters);
+        if (artistNotInLibrary != null)
+        {
+            return _responseBuilder.CreateError(format, 70,
+                $"Artist '{artistNotInLibrary}' is not in the library, only artists of the library can be unstarred");
+        }
 
         var unstarResolution = await ResolveExternalSongIdIfPossible(parameters, "unstar");
         if (unstarResolution is { IsExternalSong: true, Resolved: false })
@@ -2094,6 +2117,47 @@ public class SubsonicController : ControllerBase
             && !string.IsNullOrEmpty(provider) && !string.IsNullOrEmpty(externalId)
             ? (provider, externalId)
             : (null, null);
+    }
+
+    /// <summary>
+    /// Puts in place of each external artist of "artistId" the library artist of the same name.
+    /// The Subsonic server keeps the favorites, and it only knows its own artists. Returns the
+    /// first artist the library does not have, or null when all were found.
+    /// </summary>
+    private async Task<string?> ReplaceExternalArtistIdsAsync(Dictionary<string, string> parameters)
+    {
+        if (!parameters.TryGetValue("artistId", out var rawIds) || string.IsNullOrWhiteSpace(rawIds))
+        {
+            return null;
+        }
+
+        var ids = SplitIds(rawIds);
+        for (var i = 0; i < ids.Count; i++)
+        {
+            if (PlaylistCurator.IsCuratorId(ids[i]))
+            {
+                return ids[i];
+            }
+
+            var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(ids[i]);
+            if (!isExternal || !string.Equals(type, "artist", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrEmpty(provider) || string.IsNullOrEmpty(externalId))
+            {
+                continue;
+            }
+
+            var artist = await _metadataService.GetArtistAsync(provider, externalId);
+            var localId = artist == null ? null : await FindLocalArtistIdAsync(artist.Name, parameters);
+            if (localId == null)
+            {
+                return artist?.Name ?? ids[i];
+            }
+
+            ids[i] = localId;
+        }
+
+        parameters["artistId"] = string.Join(',', ids);
+        return null;
     }
 
     private (bool IsExternalAlbum, string? Provider, string? ExternalId, string RawAlbumId) GetExternalAlbumFromStarParameters(Dictionary<string, string> parameters)
