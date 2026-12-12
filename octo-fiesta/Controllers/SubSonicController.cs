@@ -1421,6 +1421,76 @@ public class SubsonicController : ControllerBase
         externalResult.Albums = externalResult.Albums.Where(a => !hidden.Contains(a)).ToList();
     }
 
+    /// <summary>
+    /// The provider can return one release several times (re-uploads). Two external albums are
+    /// listed once when they are the same release, by the same rule as library albums: same
+    /// artist, title and release type, and one holds every track of the other. An explicit and
+    /// a clean edition are two releases, so a known explicit flag that differs keeps them apart.
+    /// The fuller one is kept, the provider's first on a tie. Tracklists are only fetched for
+    /// albums that collide.
+    /// </summary>
+    private async Task DropDuplicateExternalAlbumsAsync(SearchResult externalResult)
+    {
+        var albums = externalResult.Albums
+            .Where(a => !string.IsNullOrEmpty(a.ExternalProvider) && !string.IsNullOrEmpty(a.ExternalId))
+            .ToList();
+        bool Collide(Album a, Album b) =>
+            !(a.IsExplicit.HasValue && b.IsExplicit.HasValue && a.IsExplicit != b.IsExplicit) &&
+            IsSameArtistOrCollaboration(a.Artist, b.Artist) &&
+            IsSameRelease(a, b.Title, string.IsNullOrWhiteSpace(b.ReleaseType) ? Array.Empty<string>() : new[] { b.ReleaseType });
+
+        var colliding = albums
+            .Where(a => albums.Any(b => !ReferenceEquals(a, b) && Collide(a, b)))
+            .ToList();
+        if (colliding.Count == 0)
+        {
+            return;
+        }
+
+        var fetched = await Task.WhenAll(colliding.Select(async a =>
+        {
+            try
+            {
+                return (Album: a, Full: await _metadataService.GetAlbumAsync(a.ExternalProvider!, a.ExternalId!));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not fetch album {AlbumId} to compare it", a.Id);
+                return (Album: a, Full: (Album?)null);
+            }
+        }));
+        var tracks = fetched
+            .Where(f => f.Full != null && f.Full.Songs.Count > 0)
+            .ToDictionary(f => f.Album, f => f.Full!);
+
+        // A copy is hidden only when a kept album holds all of its tracks
+        bool Covers(Album kept, Album copy) =>
+            tracks.TryGetValue(kept, out var keptFull) && tracks.TryGetValue(copy, out var copyFull) &&
+            HoldsEveryTrack(keptFull, copyFull.Songs.Select(s => s.Title));
+
+        var result = new List<Album>();
+        foreach (var album in externalResult.Albums)
+        {
+            if (!tracks.ContainsKey(album))
+            {
+                result.Add(album);
+                continue;
+            }
+
+            var keptIndex = result.FindIndex(k => tracks.ContainsKey(k) && Collide(album, k) && (Covers(k, album) || Covers(album, k)));
+            if (keptIndex < 0)
+            {
+                result.Add(album);
+            }
+            else if (!Covers(result[keptIndex], album))
+            {
+                result[keptIndex] = album; // this copy holds more: it takes the earlier one's place
+            }
+        }
+
+        externalResult.Albums = result;
+    }
+
     private static LibraryAlbum? ReadLibraryAlbum(object album)
     {
         if (album is Dictionary<string, object> dict)
@@ -1481,6 +1551,7 @@ public class SubsonicController : ControllerBase
             : (new List<object>(), new List<object>(), new List<object>());
 
         await DropExternalCopiesOfLibraryAlbumsAsync(localAlbums, externalResult, parameters);
+        await DropDuplicateExternalAlbumsAsync(externalResult);
 
         var isJson = format == "json" || subsonicResult.ContentType?.Contains("json") == true;
         var (mergedSongs, mergedAlbums, mergedArtists) = _modelMapper.MergeSearchResults(
