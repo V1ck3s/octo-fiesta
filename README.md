@@ -5,7 +5,7 @@
 <h1 align="center">Octo-Fiesta</h1>
 
 <p align="center">
-  Your Navidrome library, with a whole streaming catalog behind it.
+  Your Subsonic library, with a whole streaming catalog behind it.
 </p>
 
 <p align="center">
