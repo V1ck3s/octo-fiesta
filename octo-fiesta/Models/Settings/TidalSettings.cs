@@ -59,4 +59,11 @@ public class TidalSettings
     /// subscription is used.
     /// </summary>
     public string? Quality { get; set; }
+
+    /// <summary>
+    /// Address of a self-hosted hifi-api instance (https://github.com/binimum/hifi-api).
+    /// When set, the instance holds the Tidal accounts and every call goes through it, so no
+    /// login is needed here and the token settings above are ignored.
+    /// </summary>
+    public string? HifiApiUrl { get; set; }
 }

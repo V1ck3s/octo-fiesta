@@ -10,9 +10,9 @@ using octo_fiesta.Services.Local;
 namespace octo_fiesta.Services.Tidal;
 
 /// <summary>
-/// Download service backed by Tidal's own API. What can actually be streamed is decided by
-/// the account's subscription, so a refused quality walks down the tier ladder instead of
-/// failing outright.
+/// Download service backed by Tidal, through its own API or a hifi-api instance. What can
+/// actually be streamed is decided by the account's subscription, so a refused quality walks
+/// down the tier ladder instead of failing outright.
 /// </summary>
 public class TidalDownloadService : BaseDownloadService
 {
@@ -25,9 +25,8 @@ public class TidalDownloadService : BaseDownloadService
     private const int PreviewMinExpectedDurationSeconds = 45;
     private const double PreviewMaxDurationRatio = 0.5;
 
-    private readonly HttpClient _apiClient;
     private readonly HttpClient _mediaClient;
-    private readonly TidalAuthService _auth;
+    private readonly ITidalApi _api;
     private readonly string _preferredQuality;
 
     protected override string ProviderName => TidalMetadataService.ProviderName;
@@ -39,37 +38,19 @@ public class TidalDownloadService : BaseDownloadService
         IMusicMetadataService metadataService,
         IOptions<SubsonicSettings> subsonicSettings,
         IOptions<TidalSettings> tidalSettings,
-        TidalAuthService auth,
+        ITidalApi api,
         IServiceProvider serviceProvider,
         ILogger<TidalDownloadService> logger)
         : base(httpClientFactory, configuration, localLibraryService, metadataService, subsonicSettings.Value, serviceProvider, logger)
     {
-        _apiClient = httpClientFactory.CreateClient(TidalHttpClientConfiguration.AuthClientName);
         _mediaClient = httpClientFactory.CreateClient(TidalHttpClientConfiguration.MediaClientName);
-        _auth = auth;
+        _api = api;
         _preferredQuality = TidalQuality.Normalize(tidalSettings.Value.Quality);
     }
 
     #region BaseDownloadService Implementation
 
-    public override async Task<bool> IsAvailableAsync()
-    {
-        if (!_auth.IsConfigured)
-        {
-            Logger.LogWarning("Tidal is not authenticated. Run the login helper with --tidal-login");
-            return false;
-        }
-
-        try
-        {
-            return await _auth.GetSessionAsync() is not null;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Tidal service not available");
-            return false;
-        }
-    }
+    public override Task<bool> IsAvailableAsync() => _api.IsAvailableAsync();
 
     protected override string? ExtractExternalIdFromAlbumId(string albumId)
         => albumId.StartsWith(AlbumIdPrefix) ? albumId[AlbumIdPrefix.Length..] : null;
@@ -218,25 +199,8 @@ public class TidalDownloadService : BaseDownloadService
     private async Task<TidalPlaybackInfo?> GetPlaybackInfoAsync(
         string trackId, string quality, CancellationToken cancellationToken)
     {
-        var countryCode = await _auth.GetCountryCodeAsync(cancellationToken);
-        var url = $"{TidalHttpClientConfiguration.ApiBaseUrl}/tracks/{trackId}/playbackinfopostpaywall"
-                  + $"?audioquality={quality}&playbackmode=STREAM&assetpresentation=FULL"
-                  + $"&countryCode={countryCode}";
-
-        using var request = await _auth.CreateAuthenticatedRequestAsync(HttpMethod.Get, url, cancellationToken);
-        using var response = await _apiClient.SendAsync(request, cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogWarning(
-                "Tidal playback info for track {TrackId} at quality {Quality} returned {StatusCode}: {Body}",
-                trackId, quality, response.StatusCode, body);
-            return null;
-        }
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<TidalPlaybackInfo>(json);
+        var json = await _api.GetPlaybackInfoAsync(trackId, quality, cancellationToken);
+        return json is null ? null : JsonSerializer.Deserialize<TidalPlaybackInfo>(json);
     }
 
     /// <summary>

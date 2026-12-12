@@ -674,6 +674,10 @@ public class LocalLibraryService : ILocalLibraryService
                 var json = await File.ReadAllTextAsync(_mappingFilePath);
                 _mappings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, LocalSongMapping>>(json) 
                             ?? new Dictionary<string, LocalSongMapping>();
+                if (MoveSquidWTFMappings(_mappings))
+                {
+                    await SaveMappingsAsync(_mappings);
+                }
             }
             else
             {
@@ -686,6 +690,32 @@ public class LocalLibraryService : ILocalLibraryService
         {
             _lock.Release();
         }
+    }
+
+    /// <summary>
+    /// Tracks downloaded through the former SquidWTF provider kept their Tidal id, so they are
+    /// filed under Tidal, where they are looked for now. A quality only its Qobuz source
+    /// stored leaves the track where it is, since a Qobuz id would name another Tidal track.
+    /// </summary>
+    private static bool MoveSquidWTFMappings(Dictionary<string, LocalSongMapping> mappings)
+    {
+        string[] qobuzQualities = ["FLAC", "FLAC_24_96", "FLAC_24_192", "MP3_320"];
+        var moved = false;
+        foreach (var (key, mapping) in mappings.Where(m => m.Value.ExternalProvider == "squidwtf").ToList())
+        {
+            var tidalKey = $"tidal:{mapping.ExternalId}";
+            if (mapping.DownloadedQuality is null || qobuzQualities.Contains(mapping.DownloadedQuality) || mappings.ContainsKey(tidalKey))
+            {
+                continue;
+            }
+
+            mappings.Remove(key);
+            mapping.ExternalProvider = "tidal";
+            mappings[tidalKey] = mapping;
+            moved = true;
+        }
+
+        return moved;
     }
 
     private async Task SaveMappingsAsync(Dictionary<string, LocalSongMapping> mappings)

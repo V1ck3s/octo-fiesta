@@ -31,11 +31,6 @@ public class ExternalPlaylist
     /// </summary>
     public string Provider { get; set; } = string.Empty;
 
-    /// <summary>
-    /// The service the playlist really comes from, when the provider only relays it
-    /// (SquidWTF serves Tidal's playlists). Null when it is the provider itself.
-    /// </summary>
-    public string? Source { get; set; }
     
     /// <summary>
     /// External ID from the provider (without the ID prefix)

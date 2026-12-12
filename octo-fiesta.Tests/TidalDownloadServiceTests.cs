@@ -62,7 +62,7 @@ public class TidalDownloadServiceTests : IDisposable
             Mock.Of<IMusicMetadataService>(),
             Options.Create(new SubsonicSettings()),
             Options.Create(tidalSettings),
-            TidalTestFactory.AuthService(handler, _storePath, tidalSettings),
+            TidalTestFactory.OfficialApi(handler, _storePath, tidalSettings),
             serviceProvider.Object,
             Mock.Of<ILogger<TidalDownloadService>>());
     }

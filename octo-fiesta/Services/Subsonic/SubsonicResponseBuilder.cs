@@ -588,8 +588,6 @@ public class SubsonicResponseBuilder
     /// </summary>
     public XElement ConvertSongToXml(Song song, XNamespace ns, string? parentAlbumId = null)
     {
-        var isSquid = !string.IsNullOrEmpty(song.ExternalProvider) && song.ExternalProvider.Equals("SquidWTF", System.StringComparison.OrdinalIgnoreCase);
-
         // albumId/parent prefer explicit Song.AlbumId, otherwise fall back to provided parentAlbumId
         var albumId = song.AlbumId ?? parentAlbumId ?? string.Empty;
 

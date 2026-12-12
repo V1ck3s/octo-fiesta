@@ -2,7 +2,6 @@ using System.Text.Json;
 using octo_fiesta.Models.Domain;
 using octo_fiesta.Services.Deezer;
 using octo_fiesta.Services.Qobuz;
-using octo_fiesta.Services.SquidWTF;
 using octo_fiesta.Services.Subsonic;
 using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
@@ -44,31 +43,6 @@ public class ExpectedFormatTests
         string? quality, string? trackQuality, string? tags, string suffix, int bitRate)
     {
         var format = TidalQuality.ExpectedFormat(quality, trackQuality, tags?.Split(','));
-
-        Assert.Equal(suffix, format.Suffix);
-        Assert.Equal(bitRate, format.BitRate);
-    }
-
-    [Theory]
-    [InlineData(null, "flac", 9216)]
-    [InlineData("FLAC_24_96", "flac", 4608)]
-    [InlineData("FLAC", "flac", 1411)]
-    [InlineData("MP3_320", "mp3", 320)]
-    public void SquidWTF_Qobuz_DeliversTheTrackResolutionCappedByTheConfiguredFormat(string? quality, string suffix, int bitRate)
-    {
-        var format = SquidWTFQuality.ExpectedQobuzFormat(quality, 24, 192);
-
-        Assert.Equal(suffix, format.Suffix);
-        Assert.Equal(bitRate, format.BitRate);
-    }
-
-    [Theory]
-    [InlineData(null, "flac", 1411)]       // hi-res often falls back to LOSSLESS on instances
-    [InlineData("FLAC", "flac", 1411)]
-    [InlineData("AAC_320", "m4a", 320)]
-    public void SquidWTF_Tidal_FollowsTheConfiguredTier(string? quality, string suffix, int bitRate)
-    {
-        var format = SquidWTFQuality.ExpectedTidalFormat(quality, "LOSSLESS", ["LOSSLESS", "HIRES_LOSSLESS"]);
 
         Assert.Equal(suffix, format.Suffix);
         Assert.Equal(bitRate, format.BitRate);

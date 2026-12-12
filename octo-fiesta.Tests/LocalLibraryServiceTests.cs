@@ -1,3 +1,4 @@
+using octo_fiesta.Services.Common;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services;
 using octo_fiesta.Models.Domain;
@@ -1257,6 +1258,26 @@ public class LocalLibraryServiceTests : IDisposable
 
         libraryId = "new";
         Assert.Equal("new", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+    }
+
+    [Fact]
+    public async Task TracksDownloadedThroughSquidWTF_AreFoundUnderTidal()
+    {
+        var tidalFile = Path.Combine(_testDownloadPath, "tidal.flac");
+        var qobuzFile = Path.Combine(_testDownloadPath, "qobuz.flac");
+        await File.WriteAllTextAsync(tidalFile, "audio");
+        await File.WriteAllTextAsync(qobuzFile, "audio");
+        var mappings = new Dictionary<string, LocalSongMapping>
+        {
+            ["squidwtf:1"] = new() { ExternalProvider = "squidwtf", ExternalId = "1", LocalPath = tidalFile, DownloadedQuality = "FLAC_16" },
+            ["squidwtf:2"] = new() { ExternalProvider = "squidwtf", ExternalId = "2", LocalPath = qobuzFile, DownloadedQuality = "FLAC_24_192" }
+        };
+        await File.WriteAllTextAsync(DownloadPathResolver.GetMappingsPath(_configuration), System.Text.Json.JsonSerializer.Serialize(mappings));
+
+        Assert.Equal(tidalFile, await _service.GetLocalPathForExternalSongAsync("tidal", "1"));
+        Assert.Null(await _service.GetLocalPathForExternalSongAsync("tidal", "2"));
+        Assert.Equal(qobuzFile, await _service.GetLocalPathForExternalSongAsync("squidwtf", "2"));
+        Assert.Contains("\"tidal:1\"", await File.ReadAllTextAsync(DownloadPathResolver.GetMappingsPath(_configuration)));
     }
 
     [Fact]

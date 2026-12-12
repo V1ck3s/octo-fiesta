@@ -16,7 +16,6 @@ public class PlaylistSyncService
 {
     private readonly IMusicMetadataService? _deezerMetadataService;
     private readonly IMusicMetadataService? _qobuzMetadataService;
-    private readonly IMusicMetadataService? _squidWTFMetadataService;
     private readonly IMusicMetadataService? _tidalMetadataService;
     private readonly IMusicMetadataService? _yandexMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
@@ -47,7 +46,6 @@ public class PlaylistSyncService
         // Get metadata services (optional - only the active provider(s) will be registered)
         _deezerMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Deezer"));
         _qobuzMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Qobuz"));
-        _squidWTFMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("SquidWTF"));
         _tidalMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Tidal"));
         _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
         
@@ -81,7 +79,6 @@ public class PlaylistSyncService
         {
             "deezer" when _deezerMetadataService != null => _deezerMetadataService,
             "qobuz" when _qobuzMetadataService != null => _qobuzMetadataService,
-            "squidwtf" when _squidWTFMetadataService != null => _squidWTFMetadataService,
             "tidal" when _tidalMetadataService != null => _tidalMetadataService,
             "yandex" when _yandexMetadataService != null => _yandexMetadataService,
             _ => null

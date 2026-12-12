@@ -2,7 +2,6 @@ using octo_fiesta.Models.Settings;
 using octo_fiesta.Services;
 using octo_fiesta.Services.Deezer;
 using octo_fiesta.Services.Qobuz;
-using octo_fiesta.Services.SquidWTF;
 using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
 using octo_fiesta.Services.Local;
@@ -42,8 +41,6 @@ builder.Services.Configure<DeezerSettings>(
     builder.Configuration.GetSection("Deezer"));
 builder.Services.Configure<QobuzSettings>(
     builder.Configuration.GetSection("Qobuz"));
-builder.Services.Configure<SquidWTFSettings>(
-    builder.Configuration.GetSection("SquidWTF"));
 builder.Services.Configure<TidalSettings>(
     builder.Configuration.GetSection("Tidal"));
 builder.Services.Configure<YandexSettings>(
@@ -52,6 +49,13 @@ builder.Services.Configure<LyricsSettings>(
     builder.Configuration.GetSection("Lyrics"));
 
 DownloadPathResolver.EnsureRootsExist(builder.Configuration);
+
+if (string.Equals(builder.Configuration["Subsonic:MusicService"], "SquidWTF", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("The SquidWTF provider has been removed. To keep using a self-hosted hifi-api instance, "
+        + "set MUSIC_SERVICE=Tidal and TIDAL_HIFI_API_URL to its address.");
+    return 1;
+}
 
 // Get the configured music service from bound settings (to respect default values)
 var subsonicSettings = new SubsonicSettings();
@@ -118,27 +122,6 @@ if (musicService == MusicService.Qobuz)
     builder.Services.AddSingleton<IMusicMetadataService, QobuzMetadataService>();
     builder.Services.AddSingleton<IDownloadService, QobuzDownloadService>();
 }
-else if (musicService == MusicService.SquidWTF)
-{
-    var squidWtfSource = builder.Configuration.GetValue<string>("SquidWTF:Source") ?? "Qobuz";
-    var isTidalSource = squidWtfSource.Equals("Tidal", StringComparison.OrdinalIgnoreCase);
-
-    // Only Tidal exposes playlists through its SquidWTF API.
-    if (enableExternalPlaylists && isTidalSource)
-    {
-        builder.Services.AddSingleton<PlaylistSyncService>();
-    }
-    
-    // Instance manager for automatic API failover (required for Tidal)
-    builder.Services.AddSingleton<SquidWTFInstanceManager>();
-
-    // Captcha ALTCHA solver for SquidWTF Qobuz
-    builder.Services.AddSingleton<SquidWTFCaptchaSolver>();
-    
-    // SquidWTF services (primary) - registered LAST to be injected by default
-    builder.Services.AddSingleton<IMusicMetadataService, SquidWTFMetadataService>();
-    builder.Services.AddSingleton<IDownloadService, SquidWTFDownloadService>();
-}
 else if (musicService == MusicService.Tidal)
 {
     if (enableExternalPlaylists)
@@ -146,9 +129,17 @@ else if (musicService == MusicService.Tidal)
         builder.Services.AddSingleton<PlaylistSyncService>();
     }
 
-    // Shared OAuth state: token renewal and the account's country code.
-    builder.Services.AddSingleton<TidalTokenStore>();
-    builder.Services.AddSingleton<TidalAuthService>();
+    if (!string.IsNullOrWhiteSpace(builder.Configuration["Tidal:HifiApiUrl"]))
+    {
+        builder.Services.AddSingleton<ITidalApi, TidalHifiApi>();
+    }
+    else
+    {
+        // Shared OAuth state: token renewal and the account's country code.
+        builder.Services.AddSingleton<TidalTokenStore>();
+        builder.Services.AddSingleton<TidalAuthService>();
+        builder.Services.AddSingleton<ITidalApi, TidalOfficialApi>();
+    }
 
     builder.Services.AddSingleton<IMusicMetadataService, TidalMetadataService>();
     builder.Services.AddSingleton<IDownloadService, TidalDownloadService>();
@@ -200,13 +191,13 @@ builder.Services.AddSingleton<DeezerAccount>();
 builder.Services.AddSingleton<IStartupValidator, SubsonicStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, DeezerStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, QobuzStartupValidator>();
-builder.Services.AddSingleton<IStartupValidator, SquidWTFStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, TidalStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, YandexStartupValidator>();
 
 // Configure custom HTTP clients for services
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.AuthClientName, TidalHttpClientConfiguration.ConfigureApiClient);
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.MediaClientName, TidalHttpClientConfiguration.ConfigureMediaClient);
+builder.Services.AddHttpClient(TidalHttpClientConfiguration.HifiApiClientName, TidalHttpClientConfiguration.ConfigureHifiApiClient);
 builder.Services.AddHttpClient("Yandex", YandexHttpClientConfiguration.ConfigureClient);
 
 // Register orchestrator as hosted service

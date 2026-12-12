@@ -13,7 +13,6 @@ using octo_fiesta.Services;
 using octo_fiesta.Services.Common;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
-using octo_fiesta.Services.SquidWTF;
 using octo_fiesta.Services.Subsonic;
 
 namespace octo_fiesta.Controllers;
@@ -915,35 +914,10 @@ public class SubsonicController : ControllerBase
                 : _responseBuilder.CreatePlaylistAsAlbumResponse(format, playlist, tracks);
         }
 
-        var (isExternal, albumProvider, albumType, albumExternalId) = _localLibraryService.ParseExternalId(id);
+        var (isExternal, albumProvider, _, albumExternalId) = _localLibraryService.ParseExternalId(id);
 
         if (isExternal)
         {
-            // Amazon Music via squidwtf: songs lacking an album ASIN use albumId=songId so clients
-            // can look up cover art. Synthesise a single-track album so the client can queue/play.
-            // Scoped to squidwtf to avoid touching the getAlbum path for other providers.
-            if (albumType == "song" && albumProvider == "squidwtf")
-            {
-                var song = await _metadataService.GetSongAsync(albumProvider!, albumExternalId!);
-                if (song == null)
-                    return _responseBuilder.CreateError(format, 70, "Album not found");
-
-                var syntheticAlbum = new octo_fiesta.Models.Domain.Album
-                {
-                    Id = id,
-                    Title = song.Album ?? song.Title,
-                    Artist = song.Artist,
-                    ArtistId = song.ArtistId,
-                    CoverArtUrl = song.CoverArtUrl,
-                    CoverArtUrlLarge = song.CoverArtUrlLarge,
-                    IsLocal = false,
-                    ExternalProvider = albumProvider,
-                    ExternalId = albumExternalId,
-                    Songs = new System.Collections.Generic.List<octo_fiesta.Models.Domain.Song> { song }
-                };
-                return _responseBuilder.CreateAlbumResponse(format, syntheticAlbum);
-            }
-
             var album = await _metadataService.GetAlbumAsync(albumProvider!, albumExternalId!);
 
             if (album == null)

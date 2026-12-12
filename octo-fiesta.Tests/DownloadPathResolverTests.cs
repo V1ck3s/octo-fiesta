@@ -53,7 +53,7 @@ public class DownloadPathResolverTests
             ["Qobuz:DownloadPath"] = "/music",
             ["Tidal:DownloadPath"] = "/hires",
             ["Yandex:OAuthToken"] = "token",
-            ["SquidWTF:DownloadPath"] = "",
+            ["Yandex:DownloadPath"] = "",
         });
 
         Assert.Equal(["/library", "/music", "/hires"], DownloadPathResolver.GetAllRoots(configuration));

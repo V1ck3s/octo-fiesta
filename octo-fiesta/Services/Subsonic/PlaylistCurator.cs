@@ -12,20 +12,17 @@ public static class PlaylistCurator
 
     public static string ArtistName(ExternalPlaylist playlist)
     {
-        var name = SourceLabel(SourceOf(playlist));
+        var name = SourceLabel(playlist.Provider);
         return string.IsNullOrEmpty(playlist.CuratorName) ? name : $"{name} {playlist.CuratorName}";
     }
 
     public static string ArtistId(ExternalPlaylist playlist) =>
-        $"{IdPrefix}{SourceOf(playlist).ToLowerInvariant()}-{playlist.CuratorName?.ToLowerInvariant().Replace(" ", "-") ?? "unknown"}";
+        $"{IdPrefix}{playlist.Provider.ToLowerInvariant()}-{playlist.CuratorName?.ToLowerInvariant().Replace(" ", "-") ?? "unknown"}";
 
     public static bool IsCuratorId(string id) => id.StartsWith(IdPrefix, StringComparison.Ordinal);
 
     /// <summary>The name a curator id stands for, as far as it tells: "curator-tidal-..." is "🎵 Tidal".</summary>
     public static string NameFromId(string id) => SourceLabel(id[IdPrefix.Length..].Split('-')[0]);
-
-    private static string SourceOf(ExternalPlaylist playlist) =>
-        string.IsNullOrEmpty(playlist.Source) ? playlist.Provider : playlist.Source;
 
     private static string SourceLabel(string source) =>
         string.IsNullOrEmpty(source) ? "🎵" : $"🎵 {char.ToUpper(source[0])}{source[1..]}";

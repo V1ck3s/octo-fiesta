@@ -108,12 +108,6 @@ public enum MusicService
     Qobuz,
     
     /// <summary>
-    /// SquidWTF music service (supports Qobuz and Tidal backends)
-    /// DEPRECATED: upstream squid.wtf music services are down; may be removed in a future release
-    /// </summary>
-    SquidWTF,
-
-    /// <summary>
     /// Yandex music service
     /// </summary>
     Yandex,
@@ -204,7 +198,7 @@ public class SubsonicSettings
     /// <summary>
     /// Music service to use (default: Deezer)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "SquidWTF" (deprecated)
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex"
     /// </summary>
     public MusicService MusicService { get; set; } = MusicService.Deezer;
     

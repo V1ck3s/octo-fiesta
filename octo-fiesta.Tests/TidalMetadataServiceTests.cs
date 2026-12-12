@@ -36,8 +36,7 @@ public class TidalMetadataServiceTests : IDisposable
         handler.Respond("oauth2/token", TidalTestFactory.TokenResponse);
 
         return new TidalMetadataService(
-            TidalTestFactory.HttpClientFactory(handler),
-            TidalTestFactory.AuthService(handler, _storePath),
+            TidalTestFactory.OfficialApi(handler, _storePath),
             Options.Create(subsonicSettings ?? new SubsonicSettings()),
             Mock.Of<ILogger<TidalMetadataService>>());
     }

@@ -14,13 +14,13 @@ public class PlaylistCuratorTests
     public void ArtistShowsWhereThePlaylistComesFrom()
     {
         var deezer = new ExternalPlaylist { Provider = "deezer", CuratorName = "Alexandre" };
-        var squid = new ExternalPlaylist { Provider = "squidwtf", Source = "tidal", CuratorName = "TIDAL Hip Hop" };
+        var tidal = new ExternalPlaylist { Provider = "tidal", CuratorName = "TIDAL Hip Hop" };
 
         Assert.Equal("🎵 Deezer Alexandre", PlaylistCurator.ArtistName(deezer));
         Assert.Equal("curator-deezer-alexandre", PlaylistCurator.ArtistId(deezer));
-        Assert.Equal("🎵 Tidal TIDAL Hip Hop", PlaylistCurator.ArtistName(squid));
-        Assert.Equal("curator-tidal-tidal-hip-hop", PlaylistCurator.ArtistId(squid));
-        Assert.Equal("🎵 Tidal", PlaylistCurator.NameFromId(PlaylistCurator.ArtistId(squid)));
+        Assert.Equal("🎵 Tidal TIDAL Hip Hop", PlaylistCurator.ArtistName(tidal));
+        Assert.Equal("curator-tidal-tidal-hip-hop", PlaylistCurator.ArtistId(tidal));
+        Assert.Equal("🎵 Tidal", PlaylistCurator.NameFromId(PlaylistCurator.ArtistId(tidal)));
     }
 
     [Fact]

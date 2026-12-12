@@ -27,7 +27,8 @@ public class TidalStartupValidator : BaseStartupValidator
 
     public override async Task<ValidationResult> ValidateAsync(CancellationToken cancellationToken)
     {
-        if (_auth is null || !_auth.IsConfigured)
+        var hifiApi = !string.IsNullOrWhiteSpace(_settings.HifiApiUrl);
+        if (!hifiApi && (_auth is null || !_auth.IsConfigured))
         {
             WriteStatus("Tidal credentials", "NOT CONFIGURED", ConsoleColor.Red);
             WriteDetail("Run the login helper: dotnet run -- --tidal-login (or docker compose run --rm octo-fiesta --tidal-login)");
@@ -44,7 +45,12 @@ public class TidalStartupValidator : BaseStartupValidator
         }
 
         WriteStatus("Tidal Quality", TidalQuality.Normalize(_settings.Quality), ConsoleColor.Cyan);
-        WriteStatus("Tidal Token store", Path.GetFullPath(_auth.TokenStorePath), ConsoleColor.Cyan);
+        if (hifiApi)
+        {
+            return await ValidateHifiApiAsync(_settings.HifiApiUrl!.Trim(), cancellationToken);
+        }
+
+        WriteStatus("Tidal Token store", Path.GetFullPath(_auth!.TokenStorePath), ConsoleColor.Cyan);
 
         try
         {
@@ -89,6 +95,33 @@ public class TidalStartupValidator : BaseStartupValidator
             var result = HandleException(ex, "Tidal credentials");
             WriteValidationResult("Tidal credentials", result);
             WriteDetail("Run the login helper again with --tidal-login if the refresh token was revoked");
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// The instance answers its version on its root, without touching any Tidal account.
+    /// </summary>
+    private async Task<ValidationResult> ValidateHifiApiAsync(string url, CancellationToken cancellationToken)
+    {
+        WriteStatus("Tidal hifi-api", url, ConsoleColor.Cyan);
+        try
+        {
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                WriteStatus("hifi-api", $"HTTP {(int)response.StatusCode}", ConsoleColor.Yellow);
+                return ValidationResult.Failure($"{response.StatusCode}", "hifi-api returned an error");
+            }
+
+            WriteStatus("hifi-api", "REACHABLE", ConsoleColor.Green);
+            return ValidationResult.Success("Tidal hifi-api validation completed");
+        }
+        catch (Exception ex)
+        {
+            var result = HandleException(ex, "hifi-api");
+            WriteValidationResult("hifi-api", result);
+            WriteDetail("Check that TIDAL_HIFI_API_URL points to a running hifi-api instance");
             return result;
         }
     }

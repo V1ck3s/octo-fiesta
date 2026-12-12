@@ -11,7 +11,7 @@ using octo_fiesta.Services.Common;
 namespace octo_fiesta.Services.Tidal;
 
 /// <summary>
-/// Metadata service backed by Tidal's own API, authenticated with the user's account.
+/// Metadata service backed by Tidal, through its own API or a hifi-api instance.
 /// </summary>
 public class TidalMetadataService : IMusicMetadataService
 {
@@ -22,8 +22,7 @@ public class TidalMetadataService : IMusicMetadataService
     /// </summary>
     private const int MaxPageSize = 100;
 
-    private readonly HttpClient _httpClient;
-    private readonly TidalAuthService _auth;
+    private readonly ITidalApi _api;
     private readonly SubsonicSettings _subsonicSettings;
     private readonly ILogger<TidalMetadataService> _logger;
 
@@ -31,15 +30,13 @@ public class TidalMetadataService : IMusicMetadataService
     private readonly string? _quality;
 
     public TidalMetadataService(
-        IHttpClientFactory httpClientFactory,
-        TidalAuthService auth,
+        ITidalApi api,
         IOptions<SubsonicSettings> subsonicSettings,
         ILogger<TidalMetadataService> logger,
         IOptions<TidalSettings>? tidalSettings = null)
     {
         _quality = tidalSettings?.Value.Quality;
-        _httpClient = httpClientFactory.CreateClient(TidalHttpClientConfiguration.AuthClientName);
-        _auth = auth;
+        _api = api;
         _subsonicSettings = subsonicSettings.Value;
         _logger = logger;
     }
@@ -100,7 +97,7 @@ public class TidalMetadataService : IMusicMetadataService
     {
         if (externalProvider != ProviderName) return null;
 
-        var json = await SendAsync($"/tracks/{externalId}");
+        var json = await _api.GetAsync($"/tracks/{externalId}");
         if (json is null) return null;
 
         var track = Deserialize<TidalTrack>(json);
@@ -121,7 +118,7 @@ public class TidalMetadataService : IMusicMetadataService
     {
         if (externalProvider != ProviderName) return null;
 
-        var albumJson = await SendAsync($"/albums/{externalId}");
+        var albumJson = await _api.GetAsync($"/albums/{externalId}");
         if (albumJson is null) return null;
 
         var albumData = Deserialize<TidalAlbum>(albumJson);
@@ -129,7 +126,7 @@ public class TidalMetadataService : IMusicMetadataService
 
         var album = MapAlbum(albumData);
 
-        var itemsJson = await SendAsync($"/albums/{externalId}/items?limit={MaxPageSize}");
+        var itemsJson = await _api.GetAsync($"/albums/{externalId}/items?limit={MaxPageSize}");
         var items = itemsJson is null ? null : Deserialize<TidalItemsResponse<TidalItemWrapper>>(itemsJson);
 
         foreach (var track in EnumerateTracks(items))
@@ -161,7 +158,7 @@ public class TidalMetadataService : IMusicMetadataService
     {
         if (externalProvider != ProviderName) return null;
 
-        var json = await SendAsync($"/artists/{externalId}");
+        var json = await _api.GetAsync($"/artists/{externalId}");
         if (json is null) return null;
 
         var artist = Deserialize<TidalArtist>(json);
@@ -173,8 +170,8 @@ public class TidalMetadataService : IMusicMetadataService
         if (externalProvider != ProviderName) return [];
 
         // Albums and EPs/singles are two separate filters on the same endpoint.
-        var albumsJson = await SendAsync($"/artists/{externalId}/albums?limit={MaxPageSize}");
-        var singlesJson = await SendAsync($"/artists/{externalId}/albums?filter=EPSANDSINGLES&limit={MaxPageSize}");
+        var albumsJson = await _api.GetAsync($"/artists/{externalId}/albums?limit={MaxPageSize}");
+        var singlesJson = await _api.GetAsync($"/artists/{externalId}/albums?filter=EPSANDSINGLES&limit={MaxPageSize}");
 
         var albums = new List<TidalAlbum>();
         foreach (var json in new[] { albumsJson, singlesJson })
@@ -205,7 +202,7 @@ public class TidalMetadataService : IMusicMetadataService
     {
         if (externalProvider != ProviderName) return null;
 
-        var json = await SendAsync($"/playlists/{externalId}");
+        var json = await _api.GetAsync($"/playlists/{externalId}");
         if (json is null) return null;
 
         var playlist = Deserialize<TidalPlaylist>(json);
@@ -221,7 +218,7 @@ public class TidalMetadataService : IMusicMetadataService
 
         while (true)
         {
-            var json = await SendAsync($"/playlists/{externalId}/items?limit={MaxPageSize}&offset={offset}");
+            var json = await _api.GetAsync($"/playlists/{externalId}/items?limit={MaxPageSize}&offset={offset}");
             if (json is null) break;
 
             var page = Deserialize<TidalItemsResponse<TidalItemWrapper>>(json);
@@ -257,44 +254,8 @@ public class TidalMetadataService : IMusicMetadataService
         var url = $"/search?query={Uri.EscapeDataString(query)}"
                   + $"&limit={Math.Clamp(limit, 1, MaxPageSize)}&offset=0&types={types}";
 
-        var json = await SendAsync(url);
+        var json = await _api.GetAsync(url);
         return json is null ? null : Deserialize<TidalSearchResponse>(json);
-    }
-
-    /// <summary>
-    /// Sends an authenticated GET against api.tidal.com. The country code is appended
-    /// automatically because every catalogue endpoint requires it.
-    /// </summary>
-    private async Task<string?> SendAsync(string path)
-    {
-        try
-        {
-            var separator = path.Contains('?') ? '&' : '?';
-            var countryCode = await _auth.GetCountryCodeAsync();
-            var url = $"{TidalHttpClientConfiguration.ApiBaseUrl}{path}{separator}countryCode={countryCode}";
-
-            using var request = await _auth.CreateAuthenticatedRequestAsync(HttpMethod.Get, url);
-            using var response = await _httpClient.SendAsync(request);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Tidal API returned {StatusCode} for {Path}", response.StatusCode, path);
-                return null;
-            }
-
-            return await response.Content.ReadAsStringAsync();
-        }
-        catch (InvalidOperationException ex)
-        {
-            // Missing or revoked credentials. Every search would otherwise dump a stack trace.
-            _logger.LogWarning("Skipping the Tidal API call for {Path}: {Reason}", path, ex.Message);
-            return null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to call the Tidal API for {Path}", path);
-            return null;
-        }
     }
 
     private T? Deserialize<T>(string json) where T : class
