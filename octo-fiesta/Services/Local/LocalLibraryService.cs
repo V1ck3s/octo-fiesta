@@ -143,7 +143,7 @@ public class LocalLibraryService : ILocalLibraryService
             TrackInfo external;
             if (mapping != null)
             {
-                external = new TrackInfo(mapping.Title, mapping.Artist);
+                external = new TrackInfo(mapping.Title, mapping.Artist, Isrc: mapping.Isrc);
             }
             else if (!_subsonicSettings.ReuseLibraryTracks)
             {
@@ -284,6 +284,7 @@ public class LocalLibraryService : ILocalLibraryService
                 Title = song.Title,
                 Artist = song.Artist,
                 Album = song.Album,
+                Isrc = string.IsNullOrWhiteSpace(song.Isrc) ? null : song.Isrc,
                 DownloadedAt = DateTime.UtcNow,
                 DownloadedQuality = downloadedQuality
             };
@@ -414,17 +415,24 @@ public class LocalLibraryService : ILocalLibraryService
         }
 
         // The file a retag leaves in place still gives the mapping away by its path. A file
-        // moved by a tagger is found by its tags, among mappings whose file is gone. Mappings
-        // made by earlier versions carry no LocalSubsonicId and are matched by tags too.
+        // moved by a tagger is found by its ISRC, then by its title and artist, among mappings
+        // whose file is gone. Mappings made by earlier versions carry no LocalSubsonicId and
+        // are matched the same way.
         var path = ResolveMatchedSongFilePath(song);
         var match = path == null ? null : mappings.Values.FirstOrDefault(m =>
             string.Equals(Path.GetFullPath(m.LocalPath), Path.GetFullPath(path), StringComparison.Ordinal));
         if (match == null)
         {
-            var titleKey = StringNormalizer.CreateComparisonKey(song.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null);
-            var artistKey = StringNormalizer.CreateComparisonKey(song.TryGetProperty("artist", out var artistEl) ? artistEl.GetString() : null);
-            match = string.IsNullOrEmpty(titleKey) || string.IsNullOrEmpty(artistKey) ? null : mappings.Values
+            var library = ReadTrackInfo(song);
+            var candidates = mappings.Values
                 .Where(m => string.IsNullOrEmpty(m.LocalSubsonicId) || (path != null && !File.Exists(m.LocalPath)))
+                .ToList();
+            match = candidates.FirstOrDefault(m => !string.IsNullOrEmpty(m.Isrc) &&
+                library.Isrcs.Any(i => string.Equals(i, m.Isrc, StringComparison.OrdinalIgnoreCase)));
+
+            var titleKey = StringNormalizer.CreateComparisonKey(library.Title);
+            var artistKey = StringNormalizer.CreateComparisonKey(library.Artist);
+            match ??= string.IsNullOrEmpty(titleKey) || string.IsNullOrEmpty(artistKey) ? null : candidates
                 .FirstOrDefault(m =>
                     StringNormalizer.CreateComparisonKey(m.Title) == titleKey &&
                     StringNormalizer.CreateComparisonKey(m.Artist) == artistKey);
@@ -1152,6 +1160,7 @@ public class LocalSongMapping
     public string Title { get; set; } = string.Empty;
     public string Artist { get; set; } = string.Empty;
     public string Album { get; set; } = string.Empty;
+    public string? Isrc { get; set; }
     public DateTime DownloadedAt { get; set; }
     
     /// <summary>

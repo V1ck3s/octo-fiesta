@@ -345,6 +345,7 @@ public class YandexMetadataService : IMusicMetadataService
             AlbumArtist = yandexAlbum?.Artists.FirstOrDefault()?.Name,
             Composer = null,
             Label = yandexAlbum?.Labels?.FirstOrDefault()?.Name,
+            Isrc = string.IsNullOrWhiteSpace(yandexTrack.Isrc) ? null : yandexTrack.Isrc,
             Artists = yandexTrack.Artists?.Select(a => new Artist
             {
                 Id = ArtistPrefix + a.Id,

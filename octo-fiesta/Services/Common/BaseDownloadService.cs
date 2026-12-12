@@ -1618,19 +1618,15 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             if (!string.IsNullOrEmpty(song.ReleaseType))
                 tagFile.Tag.MusicBrainzReleaseType = song.ReleaseType;
 
+            if (!string.IsNullOrWhiteSpace(song.Isrc))
+                tagFile.Tag.ISRC = song.Isrc;
+
             if (recordingId != null)
                 tagFile.Tag.MusicBrainzTrackId = recordingId;
             if (releaseId != null)
                 tagFile.Tag.MusicBrainzReleaseId = releaseId;
 
             NativeMetadataTags.Write(tagFile, song);
-
-            var comments = new List<string>();
-            if (!string.IsNullOrEmpty(song.Isrc))
-                comments.Add($"ISRC: {song.Isrc}");
-
-            if (comments.Count > 0)
-                tagFile.Tag.Comment = string.Join(" | ", comments);
 
             // Download and embed cover art
             var coverUrl = song.CoverArtUrlLarge ?? song.CoverArtUrl;

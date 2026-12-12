@@ -1260,6 +1260,56 @@ public class LocalLibraryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AfterATaggerRetitlesAndMovesTheFile_TheTrackIsFoundByItsIsrc()
+    {
+        var file = Path.Combine(_testDownloadPath, "Daft Punk", "Discovery", "01 - One More Time.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "audio");
+        await _service.RegisterDownloadedSongAsync(
+            new Song { Title = "One More Time", Artist = "Daft Punk", Album = "Discovery", Isrc = "GBDUW0000053", ExternalProvider = "deezer", ExternalId = "1" },
+            file, "MP3_320");
+        var moved = Path.Combine(_testDownloadPath, "Daft Punk", "Singles", "One More Time - Radio Edit.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
+        File.Move(file, moved);
+
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"subsonic-response\":{\"status\":\"ok\",\"song\":{\"id\":\"moved\",\"title\":\"One More Time - Radio Edit\",\"artist\":\"Daft Punk & Romanthony\",\"isrc\":[\"GBDUW0000053\"],\"path\":\"Daft Punk/Singles/One More Time - Radio Edit.flac\"}}}")
+            });
+
+        var mapping = await _service.GetMappingForLocalIdAsync("moved");
+
+        Assert.Equal("1", mapping?.ExternalId);
+        Assert.Equal(moved, mapping?.LocalPath);
+    }
+
+    [Fact]
+    public async Task TheTrackOctoFiestaDownloaded_IsFoundByItsIsrcUnderAnotherTitle()
+    {
+        var file = Path.Combine(_testDownloadPath, "Daft Punk", "Discovery", "01 - One More Time.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "audio");
+        await _service.RegisterDownloadedSongAsync(
+            new Song { Title = "One More Time", Artist = "Daft Punk", Album = "Discovery", Isrc = "GBDUW0000053", ExternalProvider = "deezer", ExternalId = "1" },
+            file, "MP3_320");
+
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"subsonic-response\":{\"searchResult3\":{\"song\":[{\"id\":\"lib-1\",\"title\":\"One More Time - Radio Edit\",\"artist\":\"Daft Punk\",\"isrc\":[\"GBDUW0000053\"]}]}}}")
+            });
+
+        Assert.Equal("lib-1", await _service.GetLocalIdForExternalSongAsync("deezer", "1"));
+    }
+
+    [Fact]
     public async Task GetLocalIdForExternalSongAsync_LibraryTagsWithoutEditionLabels_ResolvesOwnedCopy()
     {
         _mockMetadataService

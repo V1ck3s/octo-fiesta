@@ -700,6 +700,7 @@ public class YandexMetadataServiceTests
                         "id": "88633197",
                         "title": "ABC",
                         "durationMs": 224630,
+                        "isrc": "RUA1D2100123",
                         "artists": [
                             {
                                 "id": 8624246,
@@ -774,6 +775,7 @@ public class YandexMetadataServiceTests
         Assert.Equal("CoolLabel", result.Label);
         Assert.Equal(2021, result.Year);
         Assert.Equal("2021-09-10", result.ReleaseDate);
+        Assert.Equal("RUA1D2100123", result.Isrc);
     }
     
     [Fact]

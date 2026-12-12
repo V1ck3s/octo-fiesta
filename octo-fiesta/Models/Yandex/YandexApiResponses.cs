@@ -68,6 +68,9 @@ public record YandexTrack
     [JsonPropertyName("durationMs")]
     public int? DurationMs { get; init; }
 
+    [JsonPropertyName("isrc")]
+    public string? Isrc { get; init; }
+
     [JsonPropertyName("coverUri")]
     public string? CoverUri { get; init; }
 
