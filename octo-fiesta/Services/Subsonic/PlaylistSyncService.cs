@@ -18,6 +18,7 @@ public class PlaylistSyncService
     private readonly IMusicMetadataService? _qobuzMetadataService;
     private readonly IMusicMetadataService? _tidalMetadataService;
     private readonly IMusicMetadataService? _yandexMetadataService;
+    private readonly IMusicMetadataService? _appleMusicMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
     private readonly IConfiguration _configuration;
     private readonly SubsonicSettings _subsonicSettings;
@@ -48,6 +49,7 @@ public class PlaylistSyncService
         _qobuzMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Qobuz"));
         _tidalMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Tidal"));
         _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
+        _appleMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("AppleMusic"));
         
         _downloadServices = downloadServices;
         _configuration = configuration;
@@ -81,6 +83,7 @@ public class PlaylistSyncService
             "qobuz" when _qobuzMetadataService != null => _qobuzMetadataService,
             "tidal" when _tidalMetadataService != null => _tidalMetadataService,
             "yandex" when _yandexMetadataService != null => _yandexMetadataService,
+            "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
             _ => null
         };
     }

@@ -4,6 +4,7 @@ using octo_fiesta.Services.Deezer;
 using octo_fiesta.Services.Qobuz;
 using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
+using octo_fiesta.Services.AppleMusic;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
 using octo_fiesta.Services.Validation;
@@ -45,6 +46,8 @@ builder.Services.Configure<TidalSettings>(
     builder.Configuration.GetSection("Tidal"));
 builder.Services.Configure<YandexSettings>(
     builder.Configuration.GetSection("Yandex"));
+builder.Services.Configure<AppleMusicSettings>(
+    builder.Configuration.GetSection("AppleMusic"));
 builder.Services.Configure<LyricsSettings>(
     builder.Configuration.GetSection("Lyrics"));
 
@@ -153,6 +156,16 @@ else if (musicService == MusicService.Yandex)
     builder.Services.AddSingleton<IMusicMetadataService, YandexMetadataService>();
     builder.Services.AddSingleton<IDownloadService, YandexDownloadService>();
 }
+else if (musicService == MusicService.AppleMusic)
+{
+    if (enableExternalPlaylists)
+    {
+        builder.Services.AddSingleton<PlaylistSyncService>();
+    }
+    builder.Services.AddSingleton<AlacarteClient>();
+    builder.Services.AddSingleton<IMusicMetadataService, AppleMusicMetadataService>();
+    builder.Services.AddSingleton<IDownloadService, AppleMusicDownloadService>();
+}
 else
 {
     // If playlists enabled, register Qobuz FIRST (secondary provider)
@@ -193,12 +206,14 @@ builder.Services.AddSingleton<IStartupValidator, DeezerStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, QobuzStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, TidalStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, YandexStartupValidator>();
+builder.Services.AddSingleton<IStartupValidator, AppleMusicStartupValidator>();
 
 // Configure custom HTTP clients for services
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.AuthClientName, TidalHttpClientConfiguration.ConfigureApiClient);
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.MediaClientName, TidalHttpClientConfiguration.ConfigureMediaClient);
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.HifiApiClientName, TidalHttpClientConfiguration.ConfigureHifiApiClient);
 builder.Services.AddHttpClient("Yandex", YandexHttpClientConfiguration.ConfigureClient);
+builder.Services.AddHttpClient(AlacarteClient.HttpClientName, AlacarteClient.ConfigureClient);
 
 // Register orchestrator as hosted service
 builder.Services.AddHostedService<StartupValidationOrchestrator>();

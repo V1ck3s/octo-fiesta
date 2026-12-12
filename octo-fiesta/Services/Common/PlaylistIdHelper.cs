@@ -17,7 +17,7 @@ public static class PlaylistIdHelper
     private const string PlaylistType = "playlist";
 
     // Known external providers for playlists
-    private static readonly string[] KnownProviders = { "deezer", "qobuz", "tidal", "yandex" };
+    private static readonly string[] KnownProviders = { "deezer", "qobuz", "tidal", "yandex", "applemusic" };
 
     /// <summary>
     /// Checks if an ID represents an external playlist, in the current

@@ -115,7 +115,12 @@ public enum MusicService
     /// <summary>
     /// Tidal music service, using your own account through Tidal's official API
     /// </summary>
-    Tidal
+    Tidal,
+
+    /// <summary>
+    /// Apple Music, through an alacarte instance
+    /// </summary>
+    AppleMusic
 }
 
 public class SubsonicSettings
@@ -198,7 +203,7 @@ public class SubsonicSettings
     /// <summary>
     /// Music service to use (default: Deezer)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex"
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic"
     /// </summary>
     public MusicService MusicService { get; set; } = MusicService.Deezer;
     

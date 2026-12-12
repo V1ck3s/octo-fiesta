@@ -23,7 +23,7 @@ services:
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
       # Admin Password to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD:-}
-      # Music service to use: Deezer, Qobuz, Tidal or Yandex (default: Deezer)
+      # Music service to use: Deezer, Qobuz, Tidal, Yandex or AppleMusic (default: Deezer)
       - Subsonic__MusicService=${MUSIC_SERVICE:-Deezer}
       # Storage mode: Permanent (saved to library), Cache (temporary, auto-cleanup)
       - Subsonic__StorageMode=${STORAGE_MODE:-Permanent}
@@ -137,10 +137,23 @@ services:
       # Available: true, false
       - Yandex__IncludeUnavailable=${YANDEX_INCLUDE_UNAVAILABLE_TRACKS:-false}
       - Yandex__DownloadPath=${YANDEX_DOWNLOAD_PATH:-}
+
+      # ===== APPLE MUSIC SETTINGS =====
+      # Apple Music goes through an alacarte instance (https://github.com/norifm/alacarte),
+      # which holds the Apple Music account. Turn on its octo-fiesta integration in
+      # Settings → Integrations, which shows the token.
+      - AppleMusic__AlacarteUrl=${APPLE_MUSIC_ALACARTE_URL:-}
+      - AppleMusic__ApiToken=${APPLE_MUSIC_API_TOKEN:-}
+      # alacarte's music folder inside this container, needs the matching volume below.
+      # Each download moves from there into octo-fiesta's library.
+      - AppleMusic__AlacarteMusicPath=${APPLE_MUSIC_ALACARTE_MUSIC_PATH:-}
+      - AppleMusic__DownloadPath=${APPLE_MUSIC_DOWNLOAD_PATH:-}
     volumes:
       - ${DOWNLOAD_PATH:-./downloads}:/app/downloads
       # Host folder backing a per-provider download path, one per provider you redirect.
       # The container side must match the value of that provider's DownloadPath variable.
       # - ./downloads-deezer:/music/deezer
+      # alacarte's music folder, only needed when MUSIC_SERVICE=AppleMusic
+      # - ./alacarte/music:/alacarte-music
       # Holds the Tidal token store, only needed when MUSIC_SERVICE=Tidal
       - ${CONFIG_PATH:-./config}:/config
