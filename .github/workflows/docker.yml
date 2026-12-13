@@ -6,6 +6,12 @@ on:
     tags: ['v*']
     branches: [master, dev]
 
+# A release pushes master and its tag together. Their runs share a group so that the tag's,
+# which names the image of every release tag, never finishes before master's.
+concurrency:
+  group: docker-${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || github.ref }}
+  cancel-in-progress: false
+
 env:
   DOTNET_VERSION: "10.0.x"
   REGISTRY: ghcr.io
@@ -47,13 +53,28 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A tagged master commit is a release, whose image the tag's run builds once with every
+      # tag. Building it here too would give latest and master another digest than the version.
+      - name: Check for a release tag
+        id: release
+        if: github.ref == 'refs/heads/master'
+        run: |
+          git fetch --tags --force
+          if git tag --points-at HEAD | grep -q '^v'; then
+            echo "Tagged as $(git tag --points-at HEAD | grep '^v' | head -n1), the tag's run builds this image"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up QEMU
+        if: steps.release.outputs.skip != 'true'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        if: steps.release.outputs.skip != 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GitHub Container Registry
+        if: steps.release.outputs.skip != 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -61,6 +82,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
+        if: steps.release.outputs.skip != 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -69,10 +91,12 @@ jobs:
             type=ref,event=branch
             type=ref,event=tag
             type=sha,prefix=
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
+            type=raw,value=master,enable=${{ github.ref_type == 'tag' }}
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
 
       - name: Extract version from tag
+        if: steps.release.outputs.skip != 'true'
         id: version
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
@@ -102,6 +126,7 @@ jobs:
           echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Build and push
+        if: steps.release.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
