@@ -23,8 +23,8 @@ services:
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
       # Admin Password to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD:-}
-      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic or YouTubeMusic (default: Deezer)
-      - Subsonic__MusicService=${MUSIC_SERVICE:-Deezer}
+      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic or YouTubeMusic (default: YouTubeMusic)
+      - Subsonic__MusicService=${MUSIC_SERVICE:-YouTubeMusic}
       # Storage mode: Permanent (saved to library), Cache (temporary, auto-cleanup)
       - Subsonic__StorageMode=${STORAGE_MODE:-Permanent}
       # Cache duration in hours when StorageMode=Cache (default: 1)

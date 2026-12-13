@@ -206,11 +206,11 @@ public class SubsonicSettings
     public CoverArtSize CoverArtSize { get; set; } = CoverArtSize.Display;
     
     /// <summary>
-    /// Music service to use (default: Deezer)
+    /// Music service to use (default: YouTubeMusic)
     /// Environment variable: MUSIC_SERVICE
     /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic"
     /// </summary>
-    public MusicService MusicService { get; set; } = MusicService.Deezer;
+    public MusicService MusicService { get; set; } = MusicService.YouTubeMusic;
     
     /// <summary>
     /// Storage mode for downloaded files (default: Permanent)

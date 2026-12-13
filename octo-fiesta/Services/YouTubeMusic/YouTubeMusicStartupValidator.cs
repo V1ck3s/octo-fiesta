@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using octo_fiesta.Models.Settings;
 using octo_fiesta.Services.Validation;
 using YoutubeExplode;
 
@@ -11,13 +13,15 @@ namespace octo_fiesta.Services.YouTubeMusic;
 public class YouTubeMusicStartupValidator : BaseStartupValidator
 {
     private readonly IServiceProvider _serviceProvider;
+    private readonly DeezerSettings _deezerSettings;
 
     public override string ServiceName => "YouTube Music";
 
-    public YouTubeMusicStartupValidator(HttpClient httpClient, IServiceProvider serviceProvider)
+    public YouTubeMusicStartupValidator(HttpClient httpClient, IServiceProvider serviceProvider, IOptions<DeezerSettings> deezerSettings)
         : base(httpClient)
     {
         _serviceProvider = serviceProvider;
+        _deezerSettings = deezerSettings.Value;
     }
 
     public override async Task<ValidationResult> ValidateAsync(CancellationToken cancellationToken)
@@ -29,6 +33,13 @@ public class YouTubeMusicStartupValidator : BaseStartupValidator
         if (metadata is null)
         {
             return ValidationResult.Success("YouTube Music needs no configuration");
+        }
+
+        // Deezer was the default provider before YouTube Music
+        if (!string.IsNullOrWhiteSpace(_deezerSettings.Arl))
+        {
+            WriteStatus("Deezer ARL", "SET BUT UNUSED", ConsoleColor.Yellow);
+            WriteDetail("YouTube Music is now the default provider. Set MUSIC_SERVICE=Deezer to keep using Deezer");
         }
 
         try
