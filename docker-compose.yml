@@ -23,7 +23,7 @@ services:
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
       # Admin Password to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD:-}
-      # Music service to use: Deezer, Qobuz, Tidal, Yandex or AppleMusic (default: Deezer)
+      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic or YouTubeMusic (default: Deezer)
       - Subsonic__MusicService=${MUSIC_SERVICE:-Deezer}
       # Storage mode: Permanent (saved to library), Cache (temporary, auto-cleanup)
       - Subsonic__StorageMode=${STORAGE_MODE:-Permanent}
@@ -65,7 +65,7 @@ services:
       - Subsonic__ReuseLibraryTracks=${REUSE_LIBRARY_TRACKS:-true}
       # Minutes the provider's answers are kept in memory, 0 to ask it every time (default: 10)
       - Subsonic__MetadataCacheMinutes=${METADATA_CACHE_MINUTES:-10}
-      # Write MusicBrainz ids in the tags of downloaded tracks (default: false)
+      # Write MusicBrainz ids in the tags of downloaded tracks, and the ISRC of tracks without one (default: false)
       - Subsonic__MusicBrainzLookup=${MUSICBRAINZ_LOOKUP:-false}
       # Add the provider's radio to instant mixes and radios started from the library (default: true)
       - Subsonic__ExternalSimilarSongs=${EXTERNAL_SIMILAR_SONGS:-true}
@@ -152,6 +152,10 @@ services:
       # Each download moves from there into octo-fiesta's library.
       - AppleMusic__AlacarteMusicPath=${APPLE_MUSIC_ALACARTE_MUSIC_PATH:-}
       - AppleMusic__DownloadPath=${APPLE_MUSIC_DOWNLOAD_PATH:-}
+
+      # ===== YOUTUBE MUSIC SETTINGS =====
+      # YouTube Music needs no account, songs are saved in AAC at 128 kbps
+      - YouTubeMusic__DownloadPath=${YOUTUBE_MUSIC_DOWNLOAD_PATH:-}
     volumes:
       - ${DOWNLOAD_PATH:-./downloads}:/app/downloads
       # Host folder backing a per-provider download path, one per provider you redirect.

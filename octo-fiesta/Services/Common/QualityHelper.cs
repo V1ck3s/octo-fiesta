@@ -14,6 +14,7 @@ public static class QualityHelper
         { "AAC_64", 0 },
         { "AAC_96", 1 },    // Tidal LOW - 96kbps AAC
         { "MP3_128", 2 },
+        { "AAC_128", 2 },   // YouTube Music without an account
         { "MP3_192", 3 },
         { "AAC_192", 4 },
         { "AAC_256", 5 },

@@ -4,12 +4,15 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using octo_fiesta.Models.Domain;
 using octo_fiesta.Models.Settings;
+using octo_fiesta.Services.Common;
 
 namespace octo_fiesta.Services.MusicBrainz;
 
 /// <summary>
 /// Finds a downloaded track's MusicBrainz ids, the recording from its ISRC and the release
 /// from its barcode, so players and scrobblers can link it to MusicBrainz and the Cover Art Archive.
+/// A track its provider gives no ISRC for gets the one of the recording found by its title,
+/// artist and duration.
 /// </summary>
 public class MusicBrainzService
 {
@@ -39,10 +42,15 @@ public class MusicBrainzService
 
     public bool Enabled => _settings.MusicBrainzLookup;
 
-    /// <summary>The ids MusicBrainz knows for the track, each null when it has none or did not answer.</summary>
+    /// <summary>
+    /// The ids MusicBrainz knows for the track, each null when it has none or did not answer.
+    /// A track without ISRC is given the one of the recording found by its tags.
+    /// </summary>
     public async Task<(string? RecordingId, string? ReleaseId)> FindIdsAsync(Song song, CancellationToken cancellationToken)
     {
-        var recordingId = string.IsNullOrWhiteSpace(song.Isrc) ? null : await FindRecordingIdAsync(song.Isrc.Trim(), cancellationToken);
+        var recordingId = string.IsNullOrWhiteSpace(song.Isrc)
+            ? await FindRecordingByTagsAsync(song, cancellationToken)
+            : await FindRecordingIdAsync(song.Isrc.Trim(), cancellationToken);
         var releaseId = string.IsNullOrWhiteSpace(song.Barcode) ? null : await FindReleaseIdAsync(song.Barcode.Trim(), cancellationToken);
         return (recordingId, releaseId);
     }
@@ -59,6 +67,77 @@ public class MusicBrainzService
             .Select(r => r.TryGetProperty("id", out var id) ? id.GetString() : null)
             .FirstOrDefault(id => !string.IsNullOrEmpty(id));
     }
+
+    /// <summary>
+    /// The recording with the track's title, artist and duration, which also gives the track its
+    /// ISRC. A recording released several times often has an ISRC per release, and the one whose
+    /// year is closest to the track's is taken.
+    /// </summary>
+    private async Task<string?> FindRecordingByTagsAsync(Song song, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist))
+        {
+            return null;
+        }
+
+        var query = $"recording:{Phrase(song.Title)} AND artist:{Phrase(song.Artist)}";
+        if (song.Duration is > 0)
+        {
+            var ms = song.Duration.Value * 1000;
+            var tolerance = TrackMatcher.DurationToleranceSeconds * 1000;
+            query += $" AND dur:[{ms - tolerance} TO {ms + tolerance}]";
+        }
+
+        using var json = await GetJsonAsync($"{BaseUrl}/recording?query={Uri.EscapeDataString(query)}&limit=10&fmt=json", cancellationToken);
+        if (json == null || !json.RootElement.TryGetProperty("recordings", out var recordings))
+        {
+            return null;
+        }
+
+        var track = new TrackInfo(song.Title, song.Artist, song.Duration, ArtistNames: song.Artists.Select(a => a.Name).ToList());
+        var album = StringNormalizer.CreateComparisonKey(song.Album);
+        var match = recordings.EnumerateArray()
+            .Select(r => new
+            {
+                Id = Text(r, "id"),
+                Info = new TrackInfo(Text(r, "title"),
+                    r.TryGetProperty("artist-credit", out var credit) ? string.Concat(credit.EnumerateArray().Select(c => Text(c, "name") + Text(c, "joinphrase"))) : null,
+                    r.TryGetProperty("length", out var length) && length.ValueKind == JsonValueKind.Number ? length.GetInt32() / 1000 : null),
+                Isrcs = r.TryGetProperty("isrcs", out var isrcs) ? isrcs.EnumerateArray().Select(i => i.GetString()).OfType<string>().ToList() : [],
+                OnAlbum = r.TryGetProperty("releases", out var releases)
+                          && releases.EnumerateArray().Any(rel => StringNormalizer.CreateComparisonKey(Text(rel, "title")) == album)
+            })
+            .Where(r => r.Id != null && TrackMatcher.IsMatch(track, r.Info)
+                        && (track.Duration is not > 0 || r.Info.Duration is not > 0
+                            || Math.Abs(track.Duration.Value - r.Info.Duration.Value) <= TrackMatcher.DurationToleranceSeconds))
+            .OrderByDescending(r => r.OnAlbum)
+            .ThenByDescending(r => r.Isrcs.Count > 0)
+            .FirstOrDefault();
+        if (match == null)
+        {
+            return null;
+        }
+
+        song.Isrc = match.Isrcs.OrderBy(i => YearDistance(i, song.Year)).FirstOrDefault();
+        return match.Id;
+    }
+
+    // An ISRC carries the last two digits of the year it was assigned, after its country and owner codes
+    private static int YearDistance(string isrc, int? year)
+    {
+        if (year == null || isrc.Length < 7 || !int.TryParse(isrc.AsSpan(5, 2), out var yy))
+        {
+            return 0;
+        }
+
+        var assigned = yy + (yy <= DateTime.UtcNow.Year % 100 ? 2000 : 1900);
+        return Math.Abs(assigned - year.Value);
+    }
+
+    private static string Phrase(string text) => $"\"{text.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+    private static string? Text(JsonElement element, string name)
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private async Task<string?> FindReleaseIdAsync(string barcode, CancellationToken cancellationToken)
     {

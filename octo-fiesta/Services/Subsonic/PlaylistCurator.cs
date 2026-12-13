@@ -24,6 +24,11 @@ public static class PlaylistCurator
     /// <summary>The name a curator id stands for, as far as it tells: "curator-tidal-..." is "🎵 Tidal".</summary>
     public static string NameFromId(string id) => SourceLabel(id[IdPrefix.Length..].Split('-')[0]);
 
-    private static string SourceLabel(string source) =>
-        string.IsNullOrEmpty(source) ? "🎵" : $"🎵 {char.ToUpper(source[0])}{source[1..]}";
+    private static string SourceLabel(string source) => source switch
+    {
+        "" => "🎵",
+        "applemusic" => "🎵 Apple Music",
+        "youtubemusic" => "🎵 YouTube Music",
+        _ => $"🎵 {char.ToUpper(source[0])}{source[1..]}"
+    };
 }

@@ -120,7 +120,12 @@ public enum MusicService
     /// <summary>
     /// Apple Music, through an alacarte instance
     /// </summary>
-    AppleMusic
+    AppleMusic,
+
+    /// <summary>
+    /// YouTube Music, without an account
+    /// </summary>
+    YouTubeMusic
 }
 
 public class SubsonicSettings
@@ -203,7 +208,7 @@ public class SubsonicSettings
     /// <summary>
     /// Music service to use (default: Deezer)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic"
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic"
     /// </summary>
     public MusicService MusicService { get; set; } = MusicService.Deezer;
     
@@ -312,8 +317,9 @@ public class SubsonicSettings
 
     /// <summary>
     /// Look up each downloaded track on MusicBrainz and write its recording and release ids
-    /// in the tags (default: false). MusicBrainz allows one request per second, so each track
-    /// takes about a second longer to be written.
+    /// in the tags (default: false). A track its provider gives no ISRC for gets the one of the
+    /// recording found by its title, artist and duration. MusicBrainz allows one request per
+    /// second, so each track takes about a second longer to be written.
     /// Environment variable: MUSICBRAINZ_LOOKUP
     /// </summary>
     public bool MusicBrainzLookup { get; set; } = false;

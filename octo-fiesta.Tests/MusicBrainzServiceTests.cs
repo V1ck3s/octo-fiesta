@@ -96,6 +96,44 @@ public class MusicBrainzServiceTests
         Assert.Empty(_requested);
     }
 
+    private const string SearchJson = """
+        {"recordings":[
+          {"id":"live","title":"One More Time","length":380000,"artist-credit":[{"name":"Daft Punk"}],"isrcs":["GBDUW0700001"]},
+          {"id":"other","title":"One More Night","length":320000,"artist-credit":[{"name":"Daft Punk"}],"isrcs":["USXXX1100001"]},
+          {"id":"rec-omt","title":"One More Time","length":320746,"artist-credit":[{"name":"Daft Punk"}],
+           "isrcs":["GBAHT1305744","GBDUW0000053"],"releases":[{"title":"Greatest Hits"},{"title":"Discovery"}]}]}
+        """;
+
+    [Fact]
+    public async Task TrackWithoutIsrc_GetsTheOneOfTheRecordingFoundByItsTags()
+    {
+        _respond = _ => Json(SearchJson);
+        var service = CreateService();
+        var song = new Song { Title = "One More Time", Artist = "Daft Punk", Album = "Discovery", Duration = 320, Year = 2001 };
+
+        var ids = await service.FindIdsAsync(song, CancellationToken.None);
+
+        // The live take is too long, the other title is another song, and of the two ISRCs
+        // the one assigned closest to 2001 is the original release's
+        Assert.Equal("rec-omt", ids.RecordingId);
+        Assert.Equal("GBDUW0000053", song.Isrc);
+        var query = Uri.UnescapeDataString(Assert.Single(_requested));
+        Assert.Contains("recording:\"One More Time\" AND artist:\"Daft Punk\" AND dur:[315000 TO 325000]", query);
+    }
+
+    [Fact]
+    public async Task TrackWithoutIsrc_KeepsNoneWhenNoRecordingMatches()
+    {
+        _respond = _ => Json("""{"recordings":[{"id":"x","title":"Something Else","length":320000,"artist-credit":[{"name":"Daft Punk"}],"isrcs":["GBDUW0000099"]}]}""");
+        var service = CreateService();
+        var song = new Song { Title = "One More Time", Artist = "Daft Punk", Duration = 320 };
+
+        var ids = await service.FindIdsAsync(song, CancellationToken.None);
+
+        Assert.Null(ids.RecordingId);
+        Assert.Null(song.Isrc);
+    }
+
     [Fact]
     public async Task RequestsAreAtLeastASecondApart()
     {
