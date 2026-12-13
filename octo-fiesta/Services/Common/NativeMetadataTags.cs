@@ -5,6 +5,8 @@ namespace octo_fiesta.Services.Common;
 /// <summary>Format-specific identifiers, artist lists and provider advisory tags.</summary>
 internal static class NativeMetadataTags
 {
+    private const string ITunes = "com.apple.iTunes";
+
     internal static void Write(TagLib.File file, Song song)
     {
         // Players read every artist from ARTISTS, ARTIST stays a single readable name.
@@ -36,6 +38,21 @@ internal static class NativeMetadataTags
                 TagLib.Id3v2.TextInformationFrame.Get(id3, "TPE1", true).Text = new[] { string.Join(", ", artists) };
                 TagLib.Id3v2.UserTextInformationFrame.Get(id3, "ARTISTS", true).Text = artists;
             }
+        }
+        if (file is TagLib.Mpeg4.File && file.GetTag(TagLib.TagTypes.Apple, true) is TagLib.Mpeg4.AppleTag apple)
+        {
+            // The same freeform names MusicBrainz Picard writes, which Navidrome reads
+            if (!string.IsNullOrWhiteSpace(song.Barcode)) apple.SetDashBox(ITunes, "BARCODE", song.Barcode);
+            if (!string.IsNullOrWhiteSpace(song.Label)) apple.SetDashBox(ITunes, "LABEL", song.Label);
+            if (severalArtists)
+            {
+                apple.Performers = new[] { string.Join(", ", artists) };
+                apple.SetDashBoxes(ITunes, "ARTISTS", artists);
+            }
+            // iTunes advisory as one signed byte, with the same values as ITUNESADVISORY
+            if (song.IsExplicit.HasValue)
+                apple.SetData("rtng", new TagLib.ByteVector((byte)(song.IsExplicit.Value ? 1 : 0)),
+                    (uint)TagLib.Mpeg4.AppleDataBox.FlagType.ForTempo);
         }
     }
 }

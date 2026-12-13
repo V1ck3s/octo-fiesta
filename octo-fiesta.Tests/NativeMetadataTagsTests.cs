@@ -99,6 +99,34 @@ public class NativeMetadataTagsTests
     }
 
     [Theory]
+    [InlineData(true, (byte)1)]
+    [InlineData(false, (byte)0)]
+    [InlineData(null, null)]
+    public async Task M4aKeepsLabelBarcodeAdvisoryAndEveryArtist(bool? advisory, byte? expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".m4a");
+        File.WriteAllBytes(path, Convert.FromBase64String(SilentM4a));
+        try
+        {
+            var song = SongWithTwoArtists();
+            song.Barcode = "0012345678901";
+            song.Label = "Label";
+            song.IsExplicit = advisory;
+            await new MetadataWriter().Write(path, song);
+
+            using var reread = TagLib.File.Create(path);
+            var apple = Assert.IsType<TagLib.Mpeg4.AppleTag>(reread.GetTag(TagLib.TagTypes.Apple));
+            Assert.Equal("0012345678901", apple.GetDashBox("com.apple.iTunes", "BARCODE"));
+            Assert.Equal("Label", apple.GetDashBox("com.apple.iTunes", "LABEL"));
+            Assert.Equal(new[] { "The Kid Laroi", "Justin Bieber" }, apple.GetDashBoxes("com.apple.iTunes", "ARTISTS"));
+            Assert.Equal(new[] { "The Kid Laroi, Justin Bieber" }, reread.Tag.Performers);
+            var rating = apple.DataBoxes("rtng").SingleOrDefault();
+            Assert.Equal(expected, rating?.Data.Data.Single());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MusicBrainzIdsAreWrittenOnlyWhenTheLookupIsOn(bool lookup)
