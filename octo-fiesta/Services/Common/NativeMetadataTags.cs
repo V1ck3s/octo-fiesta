@@ -38,6 +38,9 @@ internal static class NativeMetadataTags
                 TagLib.Id3v2.TextInformationFrame.Get(id3, "TPE1", true).Text = new[] { string.Join(", ", artists) };
                 TagLib.Id3v2.UserTextInformationFrame.Get(id3, "ARTISTS", true).Text = artists;
             }
+            // The user text frame MusicBrainz Picard writes the iTunes advisory in
+            if (song.IsExplicit.HasValue)
+                TagLib.Id3v2.UserTextInformationFrame.Get(id3, "ITUNESADVISORY", true).Text = new[] { song.IsExplicit.Value ? "1" : "0" };
         }
         if (file is TagLib.Mpeg4.File && file.GetTag(TagLib.TagTypes.Apple, true) is TagLib.Mpeg4.AppleTag apple)
         {

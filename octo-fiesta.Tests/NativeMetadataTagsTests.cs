@@ -67,6 +67,24 @@ public class NativeMetadataTagsTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(true, "1")]
+    [InlineData(false, "0")]
+    [InlineData(null, null)]
+    public async Task Mp3KeepsTheAdvisory(bool? advisory, string? expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".mp3");
+        File.WriteAllBytes(path, Convert.FromBase64String(SilentMp3));
+        try
+        {
+            await new MetadataWriter().Write(path, new Song { Title = "Song", Artist = "Artist", Album = "Album", IsExplicit = advisory });
+            using var reread = TagLib.File.Create(path);
+            var id3 = Assert.IsType<TagLib.Id3v2.Tag>(reread.GetTag(TagLib.TagTypes.Id3v2));
+            Assert.Equal(expected, TagLib.Id3v2.UserTextInformationFrame.Get(id3, "ITUNESADVISORY", false)?.Text.Single());
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public async Task Mp3KeepsTheIsrcInItsOwnFrame()
     {
