@@ -192,13 +192,54 @@ public class SubsonicControllerSimilarTests
     }
 
     [Fact]
-    public async Task SimilarSongs_Disabled_RelaysTheLibraryAnswer()
+    public async Task SimilarSongs_ProviderMode_KeepsTheProviderOrderWithoutTheLibrarySongs()
+    {
+        _library.Setup(l => l.GetMappingForLocalIdAsync("lib-seed")).ReturnsAsync(new LocalSongMapping
+        {
+            ExternalProvider = "deezer", ExternalId = "100", Title = "One More Time", Artist = "Daft Punk"
+        });
+        _metadata.Setup(m => m.GetSongRadioAsync("deezer", "100", 51)).ReturnsAsync(new List<Song>
+        {
+            Song("100", "One More Time"), Song("102", "Digital Love"), Song("101", "Aerodynamic")
+        });
+
+        var result = await Controller("?id=lib-seed&f=json", new SubsonicSettings { SimilarSongsMode = SimilarSongsMode.Provider }).GetSimilarSongs2();
+
+        Assert.Equal(new[] { "ext-deezer-song-102", "ext-deezer-song-101" },
+            Json(result).GetProperty("similarSongs2").GetProperty("song").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
+        Assert.DoesNotContain(_navidrome.Requests, r => r.RequestUri!.AbsolutePath.Contains("getSimilarSongs"));
+    }
+
+    [Fact]
+    public async Task SimilarSongs_ProviderModeWithoutARadio_RelaysTheLibraryAnswer()
+    {
+        _library.Setup(l => l.GetMappingForLocalIdAsync("lib-seed")).ReturnsAsync(new LocalSongMapping
+        {
+            ExternalProvider = "deezer", ExternalId = "100", Title = "One More Time", Artist = "Daft Punk"
+        });
+        _metadata.Setup(m => m.GetSongRadioAsync("deezer", "100", 51)).ReturnsAsync(new List<Song>());
+        _metadata.Setup(m => m.SearchSongsAsync("Daft Punk One More Time", 10)).ReturnsAsync(new List<Song>());
+        _navidrome
+            .Respond("rest/getSong?", Ok("""
+                "song":{"id":"lib-seed","title":"One More Time","artist":"Daft Punk"}
+                """))
+            .Respond("rest/getSimilarSongs?", Ok("""
+                "similarSongs":{"song":[{"id":"lib-1","title":"Digital Love","artist":"Daft Punk"}]}
+                """));
+
+        var result = await Controller("?id=lib-seed&f=json", new SubsonicSettings { SimilarSongsMode = SimilarSongsMode.Provider }).GetSimilarSongs();
+
+        Assert.Contains("lib-1", System.Text.Encoding.UTF8.GetString(Assert.IsType<FileContentResult>(result).FileContents));
+    }
+
+    [Fact]
+    public async Task SimilarSongs_LibraryMode_RelaysTheLibraryAnswer()
     {
         _navidrome.Respond("rest/getSimilarSongs?", Ok("""
             "similarSongs":{"song":[{"id":"lib-1","title":"Digital Love","artist":"Daft Punk"}]}
             """));
 
-        var result = await Controller("?id=lib-seed&f=json", new SubsonicSettings { ExternalSimilarSongs = false }).GetSimilarSongs();
+        var result = await Controller("?id=lib-seed&f=json", new SubsonicSettings { SimilarSongsMode = SimilarSongsMode.Library }).GetSimilarSongs();
 
         Assert.IsType<FileContentResult>(result);
         _metadata.Verify(m => m.GetSongRadioAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);

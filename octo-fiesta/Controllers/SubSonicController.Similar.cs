@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Mvc;
 using octo_fiesta.Models.Domain;
+using octo_fiesta.Models.Settings;
 using octo_fiesta.Services.Common;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Subsonic;
@@ -169,7 +170,8 @@ public partial class SubsonicController
     /// <summary>
     /// Clients ask for similar songs to start an instant mix or a radio, from a song or an
     /// artist, and Navidrome takes either id on both endpoints. The provider's own radio started
-    /// from the same song or artist is mixed with the library's songs, one after the other.
+    /// from the same song or artist is mixed with the library's songs, one after the other, or
+    /// replaces them with SimilarSongsMode=Provider.
     /// </summary>
     /// <remarks>
     /// Clients play the song a radio starts from first and remove it from the answer
@@ -186,13 +188,22 @@ public partial class SubsonicController
         var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(id);
         if (isExternal)
         {
-            var radio = _subsonicSettings.ExternalSimilarSongs
+            var radio = _subsonicSettings.SimilarSongsMode != SimilarSongsMode.Library
                 ? await GetExternalSeedRadioAsync(provider!, type, externalId!, count)
                 : new List<Song>();
             return _responseBuilder.CreateSongListResponse(format, elementName, radio);
         }
 
-        if (!_subsonicSettings.ExternalSimilarSongs)
+        if (_subsonicSettings.SimilarSongsMode == SimilarSongsMode.Provider)
+        {
+            var radio = await GetLibrarySeedRadioAsync(id, parameters, count);
+            if (radio.Count > 0)
+            {
+                return _responseBuilder.CreateSongListResponse(format, elementName, radio);
+            }
+        }
+
+        if (_subsonicSettings.SimilarSongsMode != SimilarSongsMode.Mixed)
         {
             var relayed = await _proxyService.RelayAsync(endpoint, parameters);
             return File(relayed.Body, relayed.ContentType ?? $"application/{format}");

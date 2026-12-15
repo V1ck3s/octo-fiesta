@@ -76,6 +76,28 @@ public enum CoverArtSize
 }
 
 /// <summary>
+/// Where the similar songs of an instant mix or a radio come from
+/// </summary>
+public enum SimilarSongsMode
+{
+    /// <summary>
+    /// The library's songs and the provider's radio, one after the other (default behavior)
+    /// </summary>
+    Mixed,
+
+    /// <summary>
+    /// The provider's radio alone, in its own order. The library's songs are only used when the
+    /// provider has no radio
+    /// </summary>
+    Provider,
+
+    /// <summary>
+    /// The library's songs alone, as the Subsonic server gives them
+    /// </summary>
+    Library
+}
+
+/// <summary>
 /// Storage mode for downloaded tracks
 /// </summary>
 public enum StorageMode
@@ -325,11 +347,12 @@ public class SubsonicSettings
     public bool MusicBrainzLookup { get; set; } = false;
 
     /// <summary>
-    /// Add the provider's radio to the similar songs clients ask for when they start an instant
-    /// mix or a radio (default: true). Each song played from it is downloaded.
-    /// Environment variable: EXTERNAL_SIMILAR_SONGS
+    /// Where the similar songs clients ask for when they start an instant mix or a radio come
+    /// from (default: Mixed). Each song played from the provider's radio is downloaded.
+    /// Environment variable: SIMILAR_SONGS_MODE
+    /// Values: "Mixed", "Provider", "Library"
     /// </summary>
-    public bool ExternalSimilarSongs { get; set; } = true;
+    public SimilarSongsMode SimilarSongsMode { get; set; } = SimilarSongsMode.Mixed;
 
     /// <summary>
     /// Add the provider's similar artists to the similar artists of an artist page (default: true)
