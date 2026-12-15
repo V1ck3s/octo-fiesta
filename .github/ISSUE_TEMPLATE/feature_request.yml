@@ -39,9 +39,12 @@ body:
       description: Which part of the project does this relate to?
       options:
         - Subsonic API
+        - YouTube Music provider
         - Deezer provider
         - Qobuz provider
-        - SquidWTF provider
+        - Tidal provider
+        - Apple Music provider
+        - Yandex Music provider
         - Local library
         - Playlists
         - Docker / Deployment
