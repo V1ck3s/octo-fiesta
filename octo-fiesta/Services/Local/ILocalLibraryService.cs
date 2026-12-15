@@ -54,6 +54,12 @@ public interface ILocalLibraryService
     /// Triggers or waits for library indexing, then resolves the local ID.
     /// </summary>
     Task<string?> WaitForLocalIdAfterScanAsync(string externalProvider, string externalId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Waits for an external song being downloaded elsewhere to reach the library, without
+    /// triggering a scan. Returns null if it is still missing after <paramref name="timeout"/>.
+    /// </summary>
+    Task<string?> WaitForLocalIdAsync(string externalProvider, string externalId, TimeSpan timeout, CancellationToken cancellationToken = default);
     
     /// <summary>
     /// Parses a song ID to determine if it is external or local

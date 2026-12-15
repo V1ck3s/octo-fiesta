@@ -385,6 +385,36 @@ public class LocalLibraryServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(10, "777")]
+    [InlineData(0, null)]
+    public async Task WaitForLocalIdAsync_LooksAgainUntilTheSongArrivesOrTheTimeoutPasses(int timeoutSeconds, string? expected)
+    {
+        var service = new LocalLibraryService(_configuration, _mockHttpClientFactory.Object, _mockMetadataService.Object,
+            Options.Create(new SubsonicSettings { Url = "http://localhost:4533", ReuseLibraryTracks = true }),
+            Mock.Of<ILogger<LocalLibraryService>>())
+        {
+            LocalIdPollInterval = TimeSpan.FromMilliseconds(1)
+        };
+        _mockMetadataService
+            .Setup(x => x.GetSongAsync("deezer", "late-id"))
+            .ReturnsAsync(new Song { Title = "Late Song", Artist = "Late Artist" });
+
+        var searches = 0;
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(++searches < 3
+                    ? "{\"subsonic-response\":{\"searchResult3\":{}}}"
+                    : "{\"subsonic-response\":{\"searchResult3\":{\"song\":[{\"id\":\"777\",\"title\":\"Late Song\",\"artist\":\"Late Artist\"}]}}}")
+            });
+
+        Assert.Equal(expected, await service.WaitForLocalIdAsync("deezer", "late-id", TimeSpan.FromSeconds(timeoutSeconds)));
+    }
+
+    [Theory]
     [InlineData("ext-deezer-123", true, "deezer", "123")]
     [InlineData("ext-spotify-abc123", true, "spotify", "abc123")]
     [InlineData("ext-tidal-999-888", true, "tidal", "999-888")]

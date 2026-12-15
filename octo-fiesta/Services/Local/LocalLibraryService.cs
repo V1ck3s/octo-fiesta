@@ -509,6 +509,23 @@ public class LocalLibraryService : ILocalLibraryService
         }
     }
 
+    internal TimeSpan LocalIdPollInterval { get; init; } = TimeSpan.FromSeconds(15);
+
+    public async Task<string?> WaitForLocalIdAsync(string externalProvider, string externalId, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            var localId = await GetLocalIdForExternalSongAsync(externalProvider, externalId);
+            if (!string.IsNullOrEmpty(localId) || DateTime.UtcNow >= deadline)
+            {
+                return localId;
+            }
+
+            await Task.Delay(LocalIdPollInterval, cancellationToken);
+        }
+    }
+
     public async Task<string?> WaitForLocalIdAfterScanAsync(string externalProvider, string externalId, CancellationToken cancellationToken = default)
     {
         var localId = await GetLocalIdForExternalSongAsync(externalProvider, externalId);

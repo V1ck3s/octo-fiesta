@@ -1881,7 +1881,8 @@ public partial class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// Scrobbles a song. External song IDs are resolved to local Subsonic IDs when possible.
+    /// Scrobbles songs. External song IDs are resolved to local Subsonic IDs when possible. A play
+    /// of a song that is still downloading is relayed once the library has it.
     /// </summary>
     [HttpGet, HttpPost]
     [Route("rest/scrobble")]
@@ -1894,7 +1895,12 @@ public partial class SubsonicController : ControllerBase
         var scrobbleResolution = await ResolveExternalSongIdIfPossible(parameters, "scrobble");
         if (scrobbleResolution is { IsExternalSong: true, Resolved: false })
         {
-            return _responseBuilder.CreateResponse(format, "scrobble", new { });
+            // "Now playing" only makes sense right away, and cached songs never reach the library
+            var isPlay = !string.Equals(parameters.GetValueOrDefault("submission"), "false", StringComparison.OrdinalIgnoreCase);
+            if (!isPlay || _subsonicSettings.StorageMode == StorageMode.Cache || !DeferPendingScrobbles(parameters))
+            {
+                return _responseBuilder.CreateResponse(format, "scrobble", new { });
+            }
         }
 
         try
@@ -2143,6 +2149,69 @@ public partial class SubsonicController : ControllerBase
 
         parameters["id"] = string.Join(',', ids);
         return (isExternalSong, isExternalSong && resolved);
+    }
+
+    private static readonly TimeSpan ScrobbleWaitLimit = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Takes the songs the library does not have yet out of a scrobble, and relays each of them
+    /// later with the time it was played at. Returns whether songs are left to relay now.
+    /// </summary>
+    private bool DeferPendingScrobbles(Dictionary<string, string> parameters)
+    {
+        var ids = SplitIds(parameters["id"]);
+        var times = SplitIds(parameters.GetValueOrDefault("time", ""));
+        var hasTimes = times.Count == ids.Count;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+
+        var readyIds = new List<string>();
+        var readyTimes = new List<string>();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            var (provider, externalId) = ParseExternalSongId(ids[i]);
+            var time = hasTimes ? times[i] : now;
+            if (provider == null)
+            {
+                readyIds.Add(ids[i]);
+                readyTimes.Add(time);
+                continue;
+            }
+
+            ScrobbleOnceLocalInBackground(provider, externalId!, time, parameters);
+        }
+
+        parameters["id"] = string.Join(',', readyIds);
+        parameters["time"] = string.Join(',', readyTimes);
+        return readyIds.Count > 0;
+    }
+
+    private void ScrobbleOnceLocalInBackground(string provider, string externalId, string time, Dictionary<string, string> parameters)
+    {
+        var scrobbleParameters = new Dictionary<string, string>(parameters) { ["time"] = time };
+        var stopping = _hostApplicationLifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var localId = await _localLibraryService.WaitForLocalIdAsync(provider, externalId, ScrobbleWaitLimit, stopping);
+                if (string.IsNullOrEmpty(localId))
+                {
+                    _logger.LogWarning("Song {Provider}:{ExternalId} did not reach the library in time, scrobble dropped", provider, externalId);
+                    return;
+                }
+
+                scrobbleParameters["id"] = localId;
+                await _proxyService.RelayAsync("rest/scrobble", scrobbleParameters);
+                _logger.LogInformation("Scrobbled {Provider}:{ExternalId} as local song {LocalId}", provider, externalId, localId);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to scrobble song {Provider}:{ExternalId}", provider, externalId);
+            }
+        });
     }
 
     private static List<string> SplitIds(string rawIds) =>
