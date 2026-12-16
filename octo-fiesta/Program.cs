@@ -174,6 +174,7 @@ else if (musicService == MusicService.YouTubeMusic)
         builder.Services.AddSingleton<PlaylistSyncService>();
     }
     builder.Services.AddSingleton<YouTubeMusicClient>();
+    builder.Services.AddSingleton<YouTubeVisitorSession>();
     builder.Services.AddSingleton<IMusicMetadataService, YouTubeMusicMetadataService>();
     builder.Services.AddSingleton<IDownloadService, YouTubeMusicDownloadService>();
 }

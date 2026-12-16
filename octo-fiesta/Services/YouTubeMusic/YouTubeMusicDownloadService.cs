@@ -3,7 +3,6 @@ using octo_fiesta.Models.Domain;
 using octo_fiesta.Models.Settings;
 using octo_fiesta.Services.Common;
 using octo_fiesta.Services.Local;
-using YoutubeExplode;
 using YoutubeExplode.Videos.Streams;
 
 namespace octo_fiesta.Services.YouTubeMusic;
@@ -22,9 +21,10 @@ public class YouTubeMusicDownloadService : BaseDownloadService
     /// </summary>
     public static readonly AudioFormat ExpectedFormat = AudioFormat.Aac(128);
 
-    private readonly YoutubeClient _youtube;
+    private readonly YouTubeVisitorSession _youtube;
 
     public YouTubeMusicDownloadService(
+        YouTubeVisitorSession youtube,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
         ILocalLibraryService localLibraryService,
@@ -34,7 +34,7 @@ public class YouTubeMusicDownloadService : BaseDownloadService
         ILogger<YouTubeMusicDownloadService> logger)
         : base(httpClientFactory, configuration, localLibraryService, metadataService, subsonicSettings.Value, serviceProvider, logger)
     {
-        _youtube = new YoutubeClient(httpClientFactory.CreateClient());
+        _youtube = youtube;
     }
 
     protected override string ProviderName => YouTubeMusicMetadataService.ProviderName;
@@ -48,7 +48,7 @@ public class YouTubeMusicDownloadService : BaseDownloadService
         // Recordings delivered by a label name it, the owner and the writers in their description
         try
         {
-            var video = await _youtube.Videos.GetAsync(trackId, cancellationToken);
+            var video = await _youtube.Client.Videos.GetAsync(trackId, cancellationToken);
             YouTubeMusicParser.ApplyDescription(song, video.Description);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -56,14 +56,17 @@ public class YouTubeMusicDownloadService : BaseDownloadService
             Logger.LogWarning(ex, "Could not read the description of YouTube Music song {TrackId}", trackId);
         }
 
-        var manifest = await _youtube.Videos.Streams.GetManifestAsync(trackId, cancellationToken);
-        var audio = manifest.GetAudioOnlyStreams()
-            .Where(s => s.Container == Container.Mp4 && s.AudioCodec.StartsWith("mp4a.40.2", StringComparison.Ordinal))
-            .TryGetWithHighestBitrate()
-            ?? throw new InvalidOperationException($"YouTube serves no AAC stream for {trackId}");
+        return await _youtube.RunAsync(async youtube =>
+        {
+            var manifest = await youtube.Videos.Streams.GetManifestAsync(trackId, cancellationToken);
+            var audio = manifest.GetAudioOnlyStreams()
+                .Where(s => s.Container == Container.Mp4 && s.AudioCodec.StartsWith("mp4a.40.2", StringComparison.Ordinal))
+                .TryGetWithHighestBitrate()
+                ?? throw new InvalidOperationException($"YouTube serves no AAC stream for {trackId}");
 
-        var stream = await _youtube.Videos.Streams.GetAsync(audio, cancellationToken);
-        return new DownloadResult(stream, ".m4a", Quality) { ContentLength = audio.Size.Bytes };
+            var stream = await youtube.Videos.Streams.GetAsync(audio, cancellationToken);
+            return new DownloadResult(stream, ".m4a", Quality) { ContentLength = audio.Size.Bytes };
+        }, cancellationToken);
     }
 
     protected override string? ExtractExternalIdFromAlbumId(string albumId)
