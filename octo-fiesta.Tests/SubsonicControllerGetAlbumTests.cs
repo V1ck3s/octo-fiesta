@@ -30,7 +30,7 @@ public class SubsonicControllerGetAlbumTests
         "<song id=\"local-song-1\" title=\"Kammthaar\" discNumber=\"1\" track=\"1\" duration=\"154\" playCount=\"7\" />" +
         "</album></subsonic-response>";
 
-    private static Mock<IMusicMetadataService> CreateMetadataService()
+    private static Mock<IMusicMetadataService> CreateMetadataService(string ownedTrackExternalTitle = "Kammthaar", string? releaseType = null)
     {
         var metadataServiceMock = new Mock<IMusicMetadataService>();
         metadataServiceMock
@@ -42,6 +42,7 @@ public class SubsonicControllerGetAlbumTests
                     Id = "ext-deezer-album-7",
                     Title = "Kammthaar",
                     Artist = "Ultra Vomit",
+                    ReleaseType = releaseType,
                     ExternalProvider = "deezer",
                     ExternalId = "7"
                 }
@@ -55,7 +56,7 @@ public class SubsonicControllerGetAlbumTests
                 Artist = "Ultra Vomit",
                 Songs = new List<Song>
                 {
-                    new Song { Title = "Kammthaar", Track = 1, DiscNumber = 1, Duration = 154 },
+                    new Song { Title = ownedTrackExternalTitle, Track = 1, DiscNumber = 1, Duration = 154 },
                     new Song
                     {
                         Title = "Kammthaar (Live)",
@@ -172,6 +173,56 @@ public class SubsonicControllerGetAlbumTests
         Assert.Equal("7", songs[0].Attribute("playCount")?.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAlbum_WhenExternalAlbumHoldsAnotherVersionOfTheTracks_KeepsItSeparate(bool asXml)
+    {
+        var controller = CreateController(CreateMetadataService("Kammthaar - Remastered 2024"), asXml);
+
+        var result = await controller.GetAlbum();
+
+        Assert.Equal(new[] { "Kammthaar" }, SongTitles(result));
+    }
+
+    [Fact]
+    public async Task GetAlbum_WhenTrackNamesOnlyDifferInHowTheyAreWritten_MergesTheMissingTracks()
+    {
+        var controller = CreateController(CreateMetadataService("Kammthaar (Edit)"), asXml: false,
+            navidromeJson: NavidromeAlbumJson.Replace("\"title\":\"Kammthaar\"", "\"title\":\"Kammthaar - Edit\""));
+
+        var result = await controller.GetAlbum();
+
+        Assert.Equal(new[] { "Kammthaar - Edit", "Kammthaar (Live)" }, SongTitles(result));
+    }
+
+    [Theory]
+    [InlineData("album", new[] { "Kammthaar", "Kammthaar (Live)" })]
+    [InlineData("single", new[] { "Kammthaar" })]
+    public async Task GetAlbum_MergesOnlyAnExternalAlbumOfTheSameReleaseType(string localType, string[] expected)
+    {
+        var metadataServiceMock = CreateMetadataService(releaseType: "album");
+        var controller = CreateController(metadataServiceMock, asXml: false,
+            navidromeJson: NavidromeAlbumJson.Replace("\"songCount\":1", $"\"releaseTypes\":[\"{localType}\"],\"songCount\":1"));
+
+        var result = await controller.GetAlbum();
+
+        Assert.Equal(expected, SongTitles(result));
+    }
+
+    private static List<string?> SongTitles(IActionResult result)
+    {
+        var xml = result switch
+        {
+            FileContentResult file when file.ContentType.Contains("xml") => System.Text.Encoding.UTF8.GetString(file.FileContents),
+            ContentResult content => content.Content,
+            _ => null
+        };
+        return xml == null
+            ? GetMergedSongTitles(result).Cast<string?>().ToList()
+            : XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "song").Select(e => e.Attribute("title")?.Value).ToList();
+    }
+
     [Fact]
     public async Task GetAlbum_WhenExternalAlbumAddsNothing_ReturnsNavidromePayloadUntouched()
     {
@@ -233,7 +284,7 @@ public class SubsonicControllerGetAlbumTests
     }
 
     [Fact]
-    public async Task GetAlbum_WhenCandidateOnlyDiffersByEditionSuffix_MergesItsSongs()
+    public async Task GetAlbum_WhenCandidateIsAnotherEdition_KeepsItsSongsOut()
     {
         var metadataServiceMock = new Mock<IMusicMetadataService>();
         metadataServiceMock
@@ -275,7 +326,8 @@ public class SubsonicControllerGetAlbumTests
 
         var result = await controller.GetAlbum();
 
-        Assert.Equal(new[] { "Oblivion", "Genesis" }, GetMergedSongTitles(result));
+        Assert.Equal(new[] { "Oblivion" }, GetMergedSongTitles(result));
+        metadataServiceMock.Verify(x => x.GetAlbumAsync("deezer", "1545636"), Times.Never);
     }
 
     [Fact]

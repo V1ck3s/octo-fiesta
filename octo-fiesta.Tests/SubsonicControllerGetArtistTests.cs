@@ -20,7 +20,7 @@ namespace octo_fiesta.Tests;
 public class SubsonicControllerGetArtistTests
 {
     private const string NavidromeArtistJson =
-        "{\"subsonic-response\":{\"status\":\"ok\",\"artist\":{\"id\":\"local-artist-id\",\"name\":\"Genesis\",\"albumCount\":1," +
+        "{\"subsonic-response\":{\"status\":\"ok\",\"artist\":{\"id\":\"local-artist-id\",\"name\":\"Genesis\",\"albumCount\":1,\"starred\":\"2026-12-12T10:00:00Z\"," +
         "\"album\":[{\"id\":\"local-album-1\",\"name\":\"We Can't Dance\"}]}}}";
 
     private const string NavidromeArtistXml =
@@ -110,6 +110,12 @@ public class SubsonicControllerGetArtistTests
     private static List<string> GetMergedAlbumNames(IActionResult result)
         => GetMergedAlbums(result).Select(a => a.Name).ToList();
 
+    private static JsonElement GetArtistElement(IActionResult result)
+    {
+        var json = JsonSerializer.Serialize(Assert.IsType<JsonResult>(result).Value);
+        return JsonDocument.Parse(json).RootElement.GetProperty("subsonic-response").GetProperty("artist").Clone();
+    }
+
     private static List<(string Id, string Name)> GetMergedAlbums(IActionResult result)
     {
         var jsonResult = Assert.IsType<JsonResult>(result);
@@ -187,6 +193,9 @@ public class SubsonicControllerGetArtistTests
         // The owned copy must win, otherwise playing it would download the album again
         Assert.Equal("local-album-1", albums[0].Id);
         Assert.Equal("ext-deezer-album-22", albums[1].Id);
+
+        // Starring an external artist stars the library one, so its page shows the star
+        Assert.Equal("2026-12-12T10:00:00Z", GetArtistElement(result).GetProperty("starred").GetString());
     }
 
     [Fact]
@@ -209,6 +218,7 @@ public class SubsonicControllerGetArtistTests
 
         var albums = GetMergedAlbums(result);
         Assert.Equal("ext-deezer-album-21", Assert.Single(albums).Id);
+        Assert.False(GetArtistElement(result).TryGetProperty("starred", out _));
     }
 
     [Fact]

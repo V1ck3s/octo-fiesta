@@ -32,6 +32,7 @@ public class DeezerDownloadService : BaseDownloadService
     
     private string? _apiToken;
     private string? _licenseToken;
+    private readonly DeezerAccount? _account;
     
     private DateTime _lastRequestTime = DateTime.MinValue;
     private readonly int _minRequestIntervalMs = 200;
@@ -39,6 +40,8 @@ public class DeezerDownloadService : BaseDownloadService
     private const string DeezerApiBase = "https://api.deezer.com";
 
     protected override string ProviderName => "deezer";
+
+    protected override bool AlbumListingNamesEveryArtist => false;
 
     public DeezerDownloadService(
         IHttpClientFactory httpClientFactory,
@@ -48,7 +51,8 @@ public class DeezerDownloadService : BaseDownloadService
         IOptions<SubsonicSettings> subsonicSettings,
         IOptions<DeezerSettings> deezerSettings,
         IServiceProvider serviceProvider,
-        ILogger<DeezerDownloadService> logger)
+        ILogger<DeezerDownloadService> logger,
+        DeezerAccount? account = null)
         : base(httpClientFactory, configuration, localLibraryService, metadataService, subsonicSettings.Value, serviceProvider, logger)
     {
         _httpClient = httpClientFactory.CreateClient();
@@ -57,6 +61,7 @@ public class DeezerDownloadService : BaseDownloadService
         _arl = deezer.Arl;
         _arlFallback = deezer.ArlFallback;
         _preferredQuality = deezer.Quality;
+        _account = account;
     }
 
     #region BaseDownloadService Implementation
@@ -139,7 +144,11 @@ public class DeezerDownloadService : BaseDownloadService
         var responseStream = await HttpResponseStream.CreateAsync(response, cancellationToken);
         var downloadStream = new DeezerDecryptedStream(responseStream, downloadInfo.TrackId);
 
-        return new DownloadResult(downloadStream, extension, downloadedQuality);
+        // Decryption works in place on 2048-byte chunks, so the size is unchanged
+        return new DownloadResult(downloadStream, extension, downloadedQuality)
+        {
+            ContentLength = response.Content.Headers.ContentLength
+        };
     }
 
     #endregion
@@ -173,11 +182,14 @@ public class DeezerDownloadService : BaseDownloadService
             {
                 _apiToken = checkForm.GetString();
                 
-                if (results.TryGetProperty("USER", out var user) &&
-                    user.TryGetProperty("OPTIONS", out var options) &&
-                    options.TryGetProperty("license_token", out var licenseToken))
+                if (results.TryGetProperty("USER", out var user))
                 {
-                    _licenseToken = licenseToken.GetString();
+                    _account?.Update(user);
+                    if (user.TryGetProperty("OPTIONS", out var options) &&
+                        options.TryGetProperty("license_token", out var licenseToken))
+                    {
+                        _licenseToken = licenseToken.GetString();
+                    }
                 }
                 
                 Logger.LogInformation("Deezer token refreshed successfully");
@@ -208,11 +220,7 @@ public class DeezerDownloadService : BaseDownloadService
         var queueResult = await QueueRequestAsync<(TrackDownloadInfo? Info, string? RetryAltId, string? RetryArl)>(async () =>
         {
             // Get track info
-            var trackResponse = await _httpClient.GetAsync($"{DeezerApiBase}/track/{trackId}", cancellationToken);
-            trackResponse.EnsureSuccessStatusCode();
-            
-            var trackJson = await trackResponse.Content.ReadAsStringAsync(cancellationToken);
-            var trackDoc = JsonDocument.Parse(trackJson);
+            var trackDoc = await GetPublicTrackAsync(trackId, cancellationToken);
             
             // Track ID used for decryption (may change if using alternative)
             var decryptionTrackId = trackId;
@@ -241,11 +249,7 @@ public class DeezerDownloadService : BaseDownloadService
                     decryptionTrackId = alternativeTrackId;
                     
                     // Get the alternative track info
-                    var altResponse = await _httpClient.GetAsync($"{DeezerApiBase}/track/{alternativeTrackId}", cancellationToken);
-                    altResponse.EnsureSuccessStatusCode();
-                    
-                    var altJson = await altResponse.Content.ReadAsStringAsync(cancellationToken);
-                    trackDoc = JsonDocument.Parse(altJson);
+                    trackDoc = await GetPublicTrackAsync(alternativeTrackId, cancellationToken);
                 }
                 else
                 {
@@ -411,6 +415,25 @@ public class DeezerDownloadService : BaseDownloadService
         }
 
         throw new InvalidOperationException("GetTrackDownloadInfoInternalAsync: lambda returned no info and no retry instruction");
+    }
+
+    /// <summary>
+    /// Gets a track from the public API. Deezer reports errors in an HTTP 200 body, so they
+    /// must be checked before reading the track.
+    /// </summary>
+    private async Task<JsonDocument> GetPublicTrackAsync(string trackId, CancellationToken cancellationToken)
+    {
+        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, $"{DeezerApiBase}/track/{trackId}", cancellationToken)
+            ?? throw new Exception($"Deezer API unavailable or throttled for track {trackId}");
+
+        var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("error", out var error))
+        {
+            var message = error.TryGetProperty("message", out var messageEl) ? messageEl.GetString() : error.ToString();
+            throw new Exception($"Deezer API error for track {trackId}: {message}");
+        }
+
+        return doc;
     }
 
     #endregion
@@ -605,14 +628,14 @@ public class DeezerDownloadService : BaseDownloadService
     {
         try
         {
-            var searchResponse = await _httpClient.GetAsync(
-                $"{DeezerApiBase}/track/isrc:{isrc}", 
+            var searchJson = await DeezerPublicApi.GetJsonWithRetryAsync(
+                _httpClient,
+                $"{DeezerApiBase}/track/isrc:{isrc}",
                 cancellationToken);
-            
-            if (!searchResponse.IsSuccessStatusCode)
+
+            if (searchJson == null)
                 return null;
-            
-            var searchJson = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
+
             var searchDoc = JsonDocument.Parse(searchJson);
             
             // Check if we got a valid track (not an error)
@@ -695,10 +718,10 @@ public class DeezerDownloadService : BaseDownloadService
             var normalizedTitle = NormalizeTitle(title);
             
             var searchQuery = Uri.EscapeDataString($"{normalizedTitle} {artist}");
-            var searchResponse = await _httpClient.GetAsync($"{DeezerApiBase}/search/track?q={searchQuery}&limit=10", cancellationToken);
-            searchResponse.EnsureSuccessStatusCode();
-            
-            var searchJson = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
+            var searchJson = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, $"{DeezerApiBase}/search/track?q={searchQuery}&limit=10", cancellationToken);
+            if (searchJson == null)
+                return null;
+
             var searchDoc = JsonDocument.Parse(searchJson);
             
             if (!searchDoc.RootElement.TryGetProperty("data", out var data))

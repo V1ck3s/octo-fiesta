@@ -83,6 +83,10 @@ internal static class TidalTestFactory
         return new TidalTokenStore(Options.Create(settings), Mock.Of<ILogger<TidalTokenStore>>());
     }
 
+    public static TidalOfficialApi OfficialApi(
+        HttpMessageHandler handler, string tokenStorePath, TidalSettings? settings = null)
+        => new(HttpClientFactory(handler), AuthService(handler, tokenStorePath, settings), Mock.Of<ILogger<TidalOfficialApi>>());
+
     public static TidalAuthService AuthService(
         HttpMessageHandler handler, string tokenStorePath, TidalSettings? settings = null)
     {

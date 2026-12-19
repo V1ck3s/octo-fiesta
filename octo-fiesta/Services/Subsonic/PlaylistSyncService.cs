@@ -16,9 +16,10 @@ public class PlaylistSyncService
 {
     private readonly IMusicMetadataService? _deezerMetadataService;
     private readonly IMusicMetadataService? _qobuzMetadataService;
-    private readonly IMusicMetadataService? _squidWTFMetadataService;
     private readonly IMusicMetadataService? _tidalMetadataService;
     private readonly IMusicMetadataService? _yandexMetadataService;
+    private readonly IMusicMetadataService? _appleMusicMetadataService;
+    private readonly IMusicMetadataService? _youTubeMusicMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
     private readonly IConfiguration _configuration;
     private readonly SubsonicSettings _subsonicSettings;
@@ -45,18 +46,19 @@ public class PlaylistSyncService
         ILogger<PlaylistSyncService> logger)
     {
         // Get metadata services (optional - only the active provider(s) will be registered)
-        _deezerMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Deezer"));
-        _qobuzMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Qobuz"));
-        _squidWTFMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("SquidWTF"));
-        _tidalMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Tidal"));
-        _yandexMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Yandex"));
+        _deezerMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Deezer"));
+        _qobuzMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Qobuz"));
+        _tidalMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Tidal"));
+        _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
+        _appleMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("AppleMusic"));
+        _youTubeMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("YouTubeMusic"));
         
         _downloadServices = downloadServices;
         _configuration = configuration;
         _subsonicSettings = subsonicSettings.Value;
         _logger = logger;
         
-        _musicDirectory = configuration["Library:DownloadPath"] ?? "./downloads";
+        _musicDirectory = DownloadPathResolver.GetSharedPath(configuration);
         _playlistDirectory = Path.Combine(_musicDirectory, _subsonicSettings.PlaylistsDirectory ?? "playlists");
         
         // Ensure playlists directory exists
@@ -68,6 +70,9 @@ public class PlaylistSyncService
         // Start background cleanup task for expired cache entries
         _cleanupTask = Task.Run(() => CleanupExpiredCacheEntriesAsync(_cleanupCancellationTokenSource.Token));
     }
+
+    private static string ProviderTypeName(IMusicMetadataService service) =>
+        (service is CachedMetadataService cached ? cached.Inner : service).GetType().Name;
     
     /// <summary>
     /// Gets the metadata service for the specified provider
@@ -78,9 +83,10 @@ public class PlaylistSyncService
         {
             "deezer" when _deezerMetadataService != null => _deezerMetadataService,
             "qobuz" when _qobuzMetadataService != null => _qobuzMetadataService,
-            "squidwtf" when _squidWTFMetadataService != null => _squidWTFMetadataService,
             "tidal" when _tidalMetadataService != null => _tidalMetadataService,
             "yandex" when _yandexMetadataService != null => _yandexMetadataService,
+            "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
+            "youtubemusic" when _youTubeMusicMetadataService != null => _youTubeMusicMetadataService,
             _ => null
         };
     }

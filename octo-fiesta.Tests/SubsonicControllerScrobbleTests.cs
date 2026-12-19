@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,7 @@ using octo_fiesta.Services;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Subsonic;
 using System.Net;
+using System.Threading.Channels;
 
 namespace octo_fiesta.Tests;
 
@@ -172,4 +174,93 @@ public class SubsonicControllerScrobbleTests
         Assert.Contains("status=\"ok\"", contentResult.Content ?? "");
         Assert.Null(capturedRequest);
     }
+
+    [Fact]
+    public async Task Scrobble_WhenSongsAreStillDownloading_RelaysEachOnceLocalWithItsTime()
+    {
+        SetupSong("1", localId: null);
+        SetupSong("2", localId: null);
+        SetupSong("3", localId: "local-3");
+        var arrival = new TaskCompletionSource<string?>();
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAsync("deezer", "1", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns(arrival.Task);
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAsync("deezer", "2", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null);
+
+        var requests = Channel.CreateUnbounded<string>();
+        var controller = CreateController(
+            new Dictionary<string, string>
+            {
+                { "id", "ext-deezer-song-1,ext-deezer-song-2,ext-deezer-song-3" },
+                { "time", "1000,2000,3000" }
+            },
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            req => requests.Writer.TryWrite(req.RequestUri!.Query));
+
+        await controller.Scrobble();
+
+        Assert.Equal("?id=local-3&time=3000", await NextAsync(requests));
+
+        arrival.SetResult("local-1");
+        Assert.Equal("?id=local-1&time=1000", await NextAsync(requests));
+        Assert.False(requests.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task Scrobble_WhenSongIsStillDownloadingAndHasNoTime_KeepsTheTimeOfThePlay()
+    {
+        SetupSong("1", localId: null);
+        var arrival = new TaskCompletionSource<string?>();
+        _mockLocalLibraryService
+            .Setup(x => x.WaitForLocalIdAsync("deezer", "1", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns(arrival.Task);
+
+        var requests = Channel.CreateUnbounded<string>();
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ext-deezer-song-1" } },
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+            req => requests.Writer.TryWrite(req.RequestUri!.Query));
+
+        await controller.Scrobble();
+        var answered = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await Task.Delay(50);
+        arrival.SetResult("local-1");
+
+        var query = QueryHelpers.ParseQuery(await NextAsync(requests));
+        Assert.Equal("local-1", query["id"]);
+        Assert.InRange(long.Parse(query["time"]!), answered - 10_000, answered);
+    }
+
+    [Theory]
+    [InlineData("false", StorageMode.Permanent)]
+    [InlineData("true", StorageMode.Cache)]
+    public async Task Scrobble_WhenNowPlayingOrCached_DoesNotWaitForTheSong(string submission, StorageMode storageMode)
+    {
+        _settings.Value.StorageMode = storageMode;
+        SetupSong("1", localId: null);
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ext-deezer-song-1" }, { "submission", submission } },
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+
+        Assert.IsType<ContentResult>(await controller.Scrobble());
+
+        _mockLocalLibraryService.Verify(
+            x => x.WaitForLocalIdAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    private void SetupSong(string id, string? localId)
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId($"ext-deezer-song-{id}"))
+            .Returns((true, "deezer", "song", id));
+        _mockLocalLibraryService
+            .Setup(x => x.GetLocalIdForExternalSongAsync("deezer", id))
+            .ReturnsAsync(localId);
+    }
+
+    private static async Task<string> NextAsync(Channel<string> requests) =>
+        await requests.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 }

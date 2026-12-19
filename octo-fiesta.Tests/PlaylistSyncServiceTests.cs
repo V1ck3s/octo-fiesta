@@ -127,9 +127,9 @@ public class PlaylistSyncServiceTests : IDisposable
     }
     
     /// <summary>
-    /// Fake SquidWTF metadata service - GetType().Name contains "SquidWTF"
+    /// Fake Tidal metadata service - GetType().Name contains "Tidal"
     /// </summary>
-    private class FakeSquidWTFMetadataService : IMusicMetadataService
+    private class FakeTidalMetadataService : IMusicMetadataService
     {
         public ExternalPlaylist? PlaylistToReturn { get; set; }
         public List<Song>? TracksToReturn { get; set; }
@@ -168,7 +168,7 @@ public class PlaylistSyncServiceTests : IDisposable
         {
             new FakeDeezerMetadataService(),
             new FakeQobuzMetadataService(),
-            new FakeSquidWTFMetadataService()
+            new FakeTidalMetadataService()
         });
         
         // Assert - service was created without errors
@@ -176,12 +176,12 @@ public class PlaylistSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public void Constructor_WithOnlySquidWTF_ResolvesCorrectly()
+    public void Constructor_WithOnlyTidal_ResolvesCorrectly()
     {
         // Arrange & Act
         var service = CreateService(metadataServices: new IMusicMetadataService[]
         {
-            new FakeSquidWTFMetadataService()
+            new FakeTidalMetadataService()
         });
         
         // Assert
@@ -239,21 +239,21 @@ public class PlaylistSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadFullPlaylist_WithSquidWTFProvider_UsesSquidWTFMetadataService()
+    public async Task DownloadFullPlaylist_WithTidalProvider_UsesTidalMetadataService()
     {
         // Arrange - THIS is the key test for issue #144 fix
-        var squidWTFService = new FakeSquidWTFMetadataService
+        var tidalService = new FakeTidalMetadataService
         {
             PlaylistToReturn = new ExternalPlaylist { Name = "Tidal Playlist", ExternalId = "99999" },
             TracksToReturn = new List<Song>()
         };
-        var service = CreateService(metadataServices: new IMusicMetadataService[] { squidWTFService });
+        var service = CreateService(metadataServices: new IMusicMetadataService[] { tidalService });
         
         // Act
-        await service.DownloadFullPlaylistAsync("pl-squidwtf-99999");
+        await service.DownloadFullPlaylistAsync("pl-tidal-99999");
         
         // Assert
-        Assert.Equal(1, squidWTFService.GetPlaylistCallCount);
+        Assert.Equal(1, tidalService.GetPlaylistCallCount);
     }
 
     [Fact]
@@ -268,40 +268,40 @@ public class PlaylistSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadFullPlaylist_WithSquidWTFNotRegistered_ThrowsNotSupportedException()
+    public async Task DownloadFullPlaylist_WithTidalNotRegistered_ThrowsNotSupportedException()
     {
-        // Arrange - only Deezer registered, but trying SquidWTF playlist
+        // Arrange - only Deezer registered, but trying Tidal playlist
         var deezerService = new FakeDeezerMetadataService();
         var service = CreateService(metadataServices: new IMusicMetadataService[] { deezerService });
         
-        // Act & Assert - before the fix, this would fail because SquidWTF wasn't resolved
+        // Act & Assert - before the fix, this would fail because Tidal wasn't resolved
         await Assert.ThrowsAsync<NotSupportedException>(
-            () => service.DownloadFullPlaylistAsync("pl-squidwtf-99999"));
+            () => service.DownloadFullPlaylistAsync("pl-tidal-99999"));
     }
 
     [Fact]
     public async Task DownloadFullPlaylist_WithAllProvidersRegistered_RoutesToCorrectService()
     {
-        // Arrange - all three providers registered, request SquidWTF
+        // Arrange - all three providers registered, request Tidal
         var deezerService = new FakeDeezerMetadataService();
         var qobuzService = new FakeQobuzMetadataService();
-        var squidWTFService = new FakeSquidWTFMetadataService
+        var tidalService = new FakeTidalMetadataService
         {
             PlaylistToReturn = new ExternalPlaylist { Name = "Tidal Playlist", ExternalId = "99999" },
             TracksToReturn = new List<Song>()
         };
         var service = CreateService(metadataServices: new IMusicMetadataService[]
         {
-            deezerService, qobuzService, squidWTFService
+            deezerService, qobuzService, tidalService
         });
         
         // Act
-        await service.DownloadFullPlaylistAsync("pl-squidwtf-99999");
+        await service.DownloadFullPlaylistAsync("pl-tidal-99999");
         
-        // Assert - only SquidWTF should have been called
+        // Assert - only Tidal should have been called
         Assert.Equal(0, deezerService.GetPlaylistCallCount);
         Assert.Equal(0, qobuzService.GetPlaylistCallCount);
-        Assert.Equal(1, squidWTFService.GetPlaylistCallCount);
+        Assert.Equal(1, tidalService.GetPlaylistCallCount);
     }
 
     #endregion
@@ -354,12 +354,12 @@ public class PlaylistSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public void GetPlaylistIdForTrack_WithSquidWTFTrack_ReturnsCorrectPlaylistId()
+    public void GetPlaylistIdForTrack_WithTidalTrack_ReturnsCorrectPlaylistId()
     {
         // Arrange
         var service = CreateService();
-        var trackId = "ext-squidwtf-track-12345";
-        var playlistId = "pl-squidwtf-67890";
+        var trackId = "ext-tidal-track-12345";
+        var playlistId = "pl-tidal-67890";
         
         // Act
         service.AddTrackToPlaylistCache(trackId, playlistId);

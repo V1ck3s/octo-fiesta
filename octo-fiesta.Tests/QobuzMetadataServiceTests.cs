@@ -101,7 +101,7 @@ public class QobuzMetadataServiceTests
         Assert.Equal(12000, result[0].Duration);
         Assert.Equal("qobuz", result[0].Provider);
         Assert.Equal("1578664", result[0].ExternalId);
-        Assert.Equal("pl-qobuz-1578664", result[0].Id);
+        Assert.Equal("ext-qobuz-playlist-1578664", result[0].Id);
         Assert.Equal("Qobuz Editorial", result[0].CuratorName);
     }
     
@@ -199,7 +199,7 @@ public class QobuzMetadataServiceTests
         Assert.Equal("Top jazz tracks", result.Description);
         Assert.Equal(100, result.TrackCount);
         Assert.Equal(24000, result.Duration);
-        Assert.Equal("pl-qobuz-1578664", result.Id);
+        Assert.Equal("ext-qobuz-playlist-1578664", result.Id);
         Assert.Equal("Qobuz Editor", result.CuratorName);
         Assert.Equal("https://example.com/cover-large.jpg", result.CoverUrl);
     }
@@ -705,5 +705,39 @@ public class QobuzMetadataServiceTests
         Assert.Null(result);
     }
     
+    #endregion
+
+    #region Expected format
+
+    [Fact]
+    public async Task GetSongAsync_AnnouncesTheTracksResolution()
+    {
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(@"{""id"": 9, ""title"": ""Hi-res"", ""maximum_bit_depth"": 24, ""maximum_sampling_rate"": 96}")
+            });
+
+        var song = await _service.GetSongAsync("qobuz", "9");
+
+        Assert.Equal(AudioFormat.Flac(24, 96), song!.ExpectedFormat);
+    }
+
+    [Fact]
+    public async Task GetSongAsync_FallsBackOnTheAlbumsResolution()
+    {
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(@"{""id"": 9, ""title"": ""Hi-res"", ""album"": {""id"": ""a"", ""title"": ""A"", ""maximum_bit_depth"": 24, ""maximum_sampling_rate"": 192}}")
+            });
+
+        var song = await _service.GetSongAsync("qobuz", "9");
+
+        Assert.Equal(AudioFormat.Flac(24, 192), song!.ExpectedFormat);
+    }
+
     #endregion
 }

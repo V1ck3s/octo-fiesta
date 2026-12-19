@@ -145,117 +145,101 @@ public class SubsonicControllerUpdatePlaylistTests
         _mockLocalLibraryService.Verify(x => x.WaitForLocalIdAfterScanAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task UpdatePlaylist_WithExternalSongId_NotInCache_DownloadsToPermanent()
+    private void SetupNotYetLocal(bool inCache)
     {
-        // Arrange
         _mockLocalLibraryService
             .Setup(x => x.ParseExternalId("ext-deezer-song-456"))
             .Returns((true, "deezer", "song", "456"));
         _mockLocalLibraryService
             .SetupSequence(x => x.GetLocalIdForExternalSongAsync("deezer", "456"))
             .ReturnsAsync((string?)null)
-            .ReturnsAsync("777");
-
+            .ReturnsAsync((string?)null);
         _mockDownloadService
             .Setup(x => x.PermanentizeCachedSongAsync("deezer", "456", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(inCache);
         _mockDownloadService
             .Setup(x => x.DownloadSongToPermanentAsync("deezer", "456", It.IsAny<CancellationToken>()))
             .ReturnsAsync("/tmp/downloads/song.flac");
         _mockLocalLibraryService
             .Setup(x => x.WaitForLocalIdAfterScanAsync("deezer", "456", It.IsAny<CancellationToken>()))
             .ReturnsAsync("777");
+    }
 
-        HttpRequestMessage? capturedRequest = null;
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 100 && !condition(); i++)
+        {
+            await Task.Delay(20);
+        }
+    }
+
+    private static HttpResponseMessage Ok(string body = "{\"subsonic-response\":{\"status\":\"ok\"}}") =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body) };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdatePlaylist_WithExternalSongNotLocal_AnswersAtOnceAndAddsItOnceDownloaded(bool inCache)
+    {
+        SetupNotYetLocal(inCache);
+        var requests = new List<string>();
         var controller = CreateController(
             queryParams: new Dictionary<string, string>
             {
-                { "playlistId", "42" },
-                { "songIdToAdd", "ext-deezer-song-456" },
-                { "f", "json" }
+                { "u", "bob" }, { "t", "tok" }, { "s", "salt" },
+                { "playlistId", "42" }, { "songIdToAdd", "ext-deezer-song-456&songIdToAdd=lib1" }, { "f", "json" }
             },
-            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{}")
-            },
-            captureRequest: req => capturedRequest = req);
+            proxyResponse: Ok(),
+            responseFactory: _ => Ok(),
+            captureRequest: req => { lock (requests) requests.Add(req.RequestUri!.PathAndQuery); });
 
-        // Act
         var result = await controller.UpdatePlaylist();
 
-        // Assert
         Assert.IsType<FileContentResult>(result);
-        Assert.NotNull(capturedRequest);
-        var requestUrl = capturedRequest!.RequestUri!.ToString();
-        Assert.Contains("/rest/updatePlaylist", requestUrl);
-        Assert.Contains("songIdToAdd=777", requestUrl);
-
-        _mockDownloadService.Verify(
-            x => x.PermanentizeCachedSongAsync("deezer", "456", It.IsAny<CancellationToken>()),
-            Times.Once);
+        Assert.Equal("/rest/updatePlaylist?u=bob&t=tok&s=salt&playlistId=42&songIdToAdd=lib1&f=json", requests[0]);
+        await WaitForAsync(() => requests.Count == 2);
+        Assert.Equal("/rest/updatePlaylist?u=bob&t=tok&s=salt&f=json&playlistId=42&songIdToAdd=777", requests[1]);
         _mockDownloadService.Verify(
             x => x.DownloadSongToPermanentAsync("deezer", "456", It.IsAny<CancellationToken>()),
-            Times.Once);
-        _mockDownloadService.Verify(
-            x => x.DownloadSongAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-        Times.Never);
-        _mockLocalLibraryService.Verify(x => x.WaitForLocalIdAfterScanAsync("deezer", "456", It.IsAny<CancellationToken>()), Times.Once);
+            inCache ? Times.Never() : Times.Once());
     }
 
     [Fact]
-    public async Task UpdatePlaylist_WithExternalSongId_AlreadyInCache_PermanentizesInsteadOfDownloading()
+    public async Task CreatePlaylist_WithExternalSongNotLocal_AddsItToTheNewPlaylistOnceDownloaded()
     {
-        // Arrange
-        _mockLocalLibraryService
-            .Setup(x => x.ParseExternalId("ext-deezer-song-456"))
-            .Returns((true, "deezer", "song", "456"));
-        _mockLocalLibraryService
-            .SetupSequence(x => x.GetLocalIdForExternalSongAsync("deezer", "456"))
-            .ReturnsAsync((string?)null)
-            .ReturnsAsync("777");
-
-        _mockDownloadService
-            .Setup(x => x.PermanentizeCachedSongAsync("deezer", "456", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _mockLocalLibraryService
-            .Setup(x => x.WaitForLocalIdAfterScanAsync("deezer", "456", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("777");
-
-        HttpRequestMessage? capturedRequest = null;
+        SetupNotYetLocal(inCache: false);
+        var requests = new List<string>();
         var controller = CreateController(
             queryParams: new Dictionary<string, string>
             {
-                { "playlistId", "42" },
-                { "songIdToAdd", "ext-deezer-song-456" },
-                { "f", "json" }
+                { "u", "bob" }, { "t", "tok" }, { "s", "salt" }, { "name", "Mix" }, { "songId", "ext-deezer-song-456" }
             },
-            proxyResponse: new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{}")
-            },
-            captureRequest: req => capturedRequest = req);
+            proxyResponse: Ok(),
+            responseFactory: req => req.RequestUri!.AbsolutePath.Contains("createPlaylist")
+                ? Ok("<subsonic-response xmlns=\"http://subsonic.org/restapi\" status=\"ok\"><playlist id=\"p9\" name=\"Mix\"/></subsonic-response>")
+                : Ok(),
+            captureRequest: req => { lock (requests) requests.Add(req.RequestUri!.PathAndQuery); });
 
-        // Act
-        var result = await controller.UpdatePlaylist();
+        await controller.CreatePlaylist();
 
-        // Assert
-        Assert.IsType<FileContentResult>(result);
-        Assert.NotNull(capturedRequest);
-        var requestUrl = capturedRequest!.RequestUri!.ToString();
-        Assert.Contains("/rest/updatePlaylist", requestUrl);
-        Assert.Contains("songIdToAdd=777", requestUrl);
+        Assert.Equal("/rest/createPlaylist?u=bob&t=tok&s=salt&name=Mix", requests[0]);
+        await WaitForAsync(() => requests.Count == 2);
+        Assert.Equal("/rest/updatePlaylist?u=bob&t=tok&s=salt&f=json&playlistId=p9&songIdToAdd=777", requests[1]);
+    }
 
-        _mockDownloadService.Verify(
-            x => x.PermanentizeCachedSongAsync("deezer", "456", It.IsAny<CancellationToken>()),
-            Times.Once);
+    [Fact]
+    public async Task UpdatePlaylist_RefusedByTheServer_DoesNotDownload()
+    {
+        SetupNotYetLocal(inCache: false);
+        var controller = CreateController(
+            queryParams: new Dictionary<string, string> { { "playlistId", "42" }, { "songIdToAdd", "ext-deezer-song-456" }, { "f", "json" } },
+            proxyResponse: Ok("{\"subsonic-response\":{\"status\":\"failed\",\"error\":{\"code\":50}}}"));
+
+        await controller.UpdatePlaylist();
+        await Task.Delay(100);
+
         _mockDownloadService.Verify(
             x => x.DownloadSongToPermanentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
-        _mockDownloadService.Verify(
-            x => x.DownloadSongAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _mockLocalLibraryService.Verify(x => x.WaitForLocalIdAfterScanAsync("deezer", "456", It.IsAny<CancellationToken>()), Times.Once);
     }
-
 }

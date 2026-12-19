@@ -224,6 +224,8 @@ public class QualityHelperTests
     [InlineData("FLAC_24", 8)]
     [InlineData("FLAC_24_LOW", 8)]
     [InlineData("FLAC_24_HIGH", 9)]
+    [InlineData("FLAC_24_96", 8)]
+    [InlineData("FLAC_24_192", 9)]
     [InlineData("unknown", 0)]
     [InlineData(null, 0)]
     [InlineData("", 0)]
@@ -231,5 +233,15 @@ public class QualityHelperTests
     {
         var result = QualityHelper.GetQualityLevel(quality);
         Assert.Equal(expectedLevel, result);
+    }
+
+    [Theory]
+    [InlineData("FLAC_24_192", "FLAC_24", false)]
+    [InlineData("FLAC_24_96", "FLAC_24", false)]
+    [InlineData("FLAC_24_96", "FLAC_24_192", true)]
+    [InlineData("FLAC_16", "FLAC_24_96", true)]
+    public void ShouldUpgrade_SquidWTFQobuzHiResFiles_KeepTheirRank(string existing, string target, bool expected)
+    {
+        Assert.Equal(expected, QualityHelper.ShouldUpgrade(existing, target));
     }
 }

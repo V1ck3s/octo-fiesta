@@ -24,6 +24,9 @@ public class YandexMetadataService : IMusicMetadataService
     private const string AlbumPrefix = "ext-yandex-album-";
     private const string ArtistPrefix = "ext-yandex-artist-";
 
+    // What downloads are expected to deliver, announced for tracks not downloaded yet
+    private readonly AudioFormat _expectedFormat;
+
     public YandexMetadataService(
         IHttpClientFactory httpClientFactory,
         IOptions<YandexSettings>yandexSettings,
@@ -32,6 +35,7 @@ public class YandexMetadataService : IMusicMetadataService
     {
         _logger = logger;
         _includeUnavailable = yandexSettings.Value.IncludeUnavailable;
+        _expectedFormat = YandexQuality.ExpectedFormat(yandexSettings.Value.Quality);
         _httpClient = httpClientFactory.CreateClient("Yandex");
     }
     
@@ -210,6 +214,22 @@ public class YandexMetadataService : IMusicMetadataService
         return await GetAlbumsAsync(yandexAlbumIds);
     }
     
+    public async Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != ProviderName) return [];
+
+        var similar = await SendApiRequestAsync<YandexSimilarArtists>($"/artists/{externalId}/similar");
+        return similar?.SimilarArtists?.Where(a => a.Error is null).Take(limit).Select(MapYandexArtistToArtist).ToList() ?? [];
+    }
+
+    public async Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != ProviderName) return [];
+
+        var similar = await SendApiRequestAsync<YandexSimilarTracks>($"/tracks/{externalId}/similar");
+        return similar?.SimilarTracks?.Where(IsTrackAvailable).Take(limit).Select(track => MapYandexTrackToSong(track)).ToList() ?? [];
+    }
+
     /// <summary>
     /// Searches for playlists on Yandex Music
     /// </summary>
@@ -283,7 +303,7 @@ public class YandexMetadataService : IMusicMetadataService
     /// </summary>
     /// <param name="yandexTrack">Yandex API Track payload.</param>
     /// <returns>Song Domain Model</returns>
-    private static Song MapYandexTrackToSong(YandexTrack yandexTrack)
+    private Song MapYandexTrackToSong(YandexTrack yandexTrack)
     {
         YandexArtistShort? yandexArtist = yandexTrack.Artists?.FirstOrDefault();
         string? externalArtistId = yandexArtist?.Id.ToString();
@@ -335,12 +355,13 @@ public class YandexMetadataService : IMusicMetadataService
             TotalTracks = yandexAlbum?.TrackCount,
             Year = yandexAlbum?.Year,
             Genre = null,
-            CoverArtUrl = MakeCoverUri(coverUri, 300),
+            CoverArtUrl = MakeCoverUri(coverUri, 600),
             CoverArtUrlLarge = MakeCoverUri(coverUri, 1000),
             ReleaseDate = yandexAlbum?.ReleaseDate?[..10],
             AlbumArtist = yandexAlbum?.Artists.FirstOrDefault()?.Name,
             Composer = null,
             Label = yandexAlbum?.Labels?.FirstOrDefault()?.Name,
+            Isrc = string.IsNullOrWhiteSpace(yandexTrack.Isrc) ? null : yandexTrack.Isrc,
             Artists = yandexTrack.Artists?.Select(a => new Artist
             {
                 Id = ArtistPrefix + a.Id,
@@ -354,7 +375,8 @@ public class YandexMetadataService : IMusicMetadataService
             ExternalProvider = ProviderName,
             ExternalId = externalTrackId,
             LocalPath = null,
-            ExplicitContentLyrics = explicitWarning
+            ExplicitContentLyrics = explicitWarning,
+            ExpectedFormat = _expectedFormat
         };
     }
 
@@ -409,7 +431,7 @@ public class YandexMetadataService : IMusicMetadataService
             ArtistId = string.IsNullOrEmpty(externalArtistId) ? null : ArtistPrefix + externalArtistId,
             Year = yandexAlbum.Year,
             SongCount = yandexAlbum.TrackCount,
-            CoverArtUrl = MakeCoverUri(coverUri, 300),
+            CoverArtUrl = MakeCoverUri(coverUri, 600),
             CoverArtUrlLarge = MakeCoverUri(coverUri, 1000),
             Genre = yandexAlbum.Genre,
             IsLocal = false,

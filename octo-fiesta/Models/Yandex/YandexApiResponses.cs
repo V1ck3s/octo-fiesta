@@ -68,6 +68,9 @@ public record YandexTrack
     [JsonPropertyName("durationMs")]
     public int? DurationMs { get; init; }
 
+    [JsonPropertyName("isrc")]
+    public string? Isrc { get; init; }
+
     [JsonPropertyName("coverUri")]
     public string? CoverUri { get; init; }
 
@@ -189,6 +192,24 @@ public record YandexArtistWrapper
 {
     [JsonPropertyName("artist")]
     public required YandexArtist Artist { get; init; }
+}
+
+/// <summary>
+/// Artists similar to an artist, from /artists/{id}/similar.
+/// </summary>
+public record YandexSimilarArtists
+{
+    [JsonPropertyName("similarArtists")]
+    public List<YandexArtist>? SimilarArtists { get; init; }
+}
+
+/// <summary>
+/// Tracks similar to a track, from /tracks/{id}/similar.
+/// </summary>
+public record YandexSimilarTracks
+{
+    [JsonPropertyName("similarTracks")]
+    public List<YandexTrack>? SimilarTracks { get; init; }
 }
 
 /// <summary>

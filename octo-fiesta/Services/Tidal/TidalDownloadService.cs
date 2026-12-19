@@ -10,9 +10,9 @@ using octo_fiesta.Services.Local;
 namespace octo_fiesta.Services.Tidal;
 
 /// <summary>
-/// Download service backed by Tidal's own API. What can actually be streamed is decided by
-/// the account's subscription, so a refused quality walks down the tier ladder instead of
-/// failing outright.
+/// Download service backed by Tidal, through its own API or a hifi-api instance. What can
+/// actually be streamed is decided by the account's subscription, so a refused quality walks
+/// down the tier ladder instead of failing outright.
 /// </summary>
 public class TidalDownloadService : BaseDownloadService
 {
@@ -25,9 +25,8 @@ public class TidalDownloadService : BaseDownloadService
     private const int PreviewMinExpectedDurationSeconds = 45;
     private const double PreviewMaxDurationRatio = 0.5;
 
-    private readonly HttpClient _apiClient;
     private readonly HttpClient _mediaClient;
-    private readonly TidalAuthService _auth;
+    private readonly ITidalApi _api;
     private readonly string _preferredQuality;
 
     protected override string ProviderName => TidalMetadataService.ProviderName;
@@ -39,42 +38,24 @@ public class TidalDownloadService : BaseDownloadService
         IMusicMetadataService metadataService,
         IOptions<SubsonicSettings> subsonicSettings,
         IOptions<TidalSettings> tidalSettings,
-        TidalAuthService auth,
+        ITidalApi api,
         IServiceProvider serviceProvider,
         ILogger<TidalDownloadService> logger)
         : base(httpClientFactory, configuration, localLibraryService, metadataService, subsonicSettings.Value, serviceProvider, logger)
     {
-        _apiClient = httpClientFactory.CreateClient(TidalHttpClientConfiguration.AuthClientName);
         _mediaClient = httpClientFactory.CreateClient(TidalHttpClientConfiguration.MediaClientName);
-        _auth = auth;
+        _api = api;
         _preferredQuality = TidalQuality.Normalize(tidalSettings.Value.Quality);
     }
 
     #region BaseDownloadService Implementation
 
-    public override async Task<bool> IsAvailableAsync()
-    {
-        if (!_auth.IsConfigured)
-        {
-            Logger.LogWarning("Tidal is not authenticated. Run the login helper with --tidal-login");
-            return false;
-        }
-
-        try
-        {
-            return await _auth.GetSessionAsync() is not null;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Tidal service not available");
-            return false;
-        }
-    }
+    public override Task<bool> IsAvailableAsync() => _api.IsAvailableAsync();
 
     protected override string? ExtractExternalIdFromAlbumId(string albumId)
         => albumId.StartsWith(AlbumIdPrefix) ? albumId[AlbumIdPrefix.Length..] : null;
 
-    protected override string? GetTargetQuality() => _preferredQuality;
+    protected override string? GetTargetQuality() => TidalQuality.ToQualityLabel(_preferredQuality);
 
     protected override async Task<DownloadResult> DownloadTrackAsync(string trackId, Song song, CancellationToken cancellationToken)
     {
@@ -86,6 +67,7 @@ public class TidalDownloadService : BaseDownloadService
         }
 
         Stream stream;
+        long? contentLength = null;
         if (manifest.Urls.Count > 1)
         {
             Logger.LogInformation(
@@ -99,6 +81,7 @@ public class TidalDownloadService : BaseDownloadService
                 "Got download URL for track {TrackId}: {Title} (quality: {Quality})",
                 trackId, song.Title, quality);
             stream = await OpenStreamAsync(manifest.Urls[0], cancellationToken);
+            contentLength = (stream as HttpResponseStream)?.ContentLength;
         }
 
         if (!string.IsNullOrEmpty(manifest.KeyId))
@@ -116,7 +99,12 @@ public class TidalDownloadService : BaseDownloadService
             ? manifest.DurationSeconds ?? song.Duration
             : null;
 
-        return new DownloadResult(stream, extension, downloadedQuality, mp4Duration);
+        // A single file streams while it downloads (AES-CTR decryption keeps its size);
+        // DASH segments have no total size and are patched afterwards, so they don't
+        return new DownloadResult(stream, extension, downloadedQuality, mp4Duration)
+        {
+            ContentLength = contentLength
+        };
     }
 
     #endregion
@@ -184,31 +172,35 @@ public class TidalDownloadService : BaseDownloadService
 
         // Tidal may quietly serve a lower tier than the one asked for, so report what it
         // actually delivered rather than what was requested.
-        return (manifest, playbackInfo.AudioQuality ?? quality);
+        var delivered = playbackInfo.AudioQuality ?? quality;
+        WarnOnLossyFallback(trackId, quality, delivered);
+
+        return (manifest, delivered);
+    }
+
+    /// <summary>
+    /// A refused tier comes back as a lower one rather than as an error, so a lossless
+    /// request answered in AAC is completely silent. Dropping from 24 bit to 16 bit is
+    /// ordinary catalogue variation and stays quiet, losing FLAC altogether does not.
+    /// </summary>
+    private void WarnOnLossyFallback(string trackId, string requested, string delivered)
+    {
+        if (!TidalQuality.IsLossless(requested) || TidalQuality.IsLossless(delivered))
+        {
+            return;
+        }
+
+        Logger.LogWarning(
+            "Tidal served {Delivered} for track {TrackId} although {Requested} was asked for. "
+            + "Either the track has no lossless stream, or the configured client is not entitled to one",
+            delivered, trackId, requested);
     }
 
     private async Task<TidalPlaybackInfo?> GetPlaybackInfoAsync(
         string trackId, string quality, CancellationToken cancellationToken)
     {
-        var countryCode = await _auth.GetCountryCodeAsync(cancellationToken);
-        var url = $"{TidalHttpClientConfiguration.ApiBaseUrl}/tracks/{trackId}/playbackinfopostpaywall"
-                  + $"?audioquality={quality}&playbackmode=STREAM&assetpresentation=FULL"
-                  + $"&countryCode={countryCode}";
-
-        using var request = await _auth.CreateAuthenticatedRequestAsync(HttpMethod.Get, url, cancellationToken);
-        using var response = await _apiClient.SendAsync(request, cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            Logger.LogWarning(
-                "Tidal playback info for track {TrackId} at quality {Quality} returned {StatusCode}: {Body}",
-                trackId, quality, response.StatusCode, body);
-            return null;
-        }
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<TidalPlaybackInfo>(json);
+        var json = await _api.GetPlaybackInfoAsync(trackId, quality, cancellationToken);
+        return json is null ? null : JsonSerializer.Deserialize<TidalPlaybackInfo>(json);
     }
 
     /// <summary>

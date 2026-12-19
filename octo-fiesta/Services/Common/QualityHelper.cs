@@ -14,6 +14,7 @@ public static class QualityHelper
         { "AAC_64", 0 },
         { "AAC_96", 1 },    // Tidal LOW - 96kbps AAC
         { "MP3_128", 2 },
+        { "AAC_128", 2 },   // YouTube Music without an account
         { "MP3_192", 3 },
         { "AAC_192", 4 },
         { "AAC_256", 5 },
@@ -25,7 +26,9 @@ public static class QualityHelper
         { "FLAC_16", 7 },
         { "FLAC_24", 8 },   // Tidal HI_RES_LOSSLESS
         { "FLAC_24_LOW", 8 },
-        { "FLAC_24_HIGH", 9 }
+        { "FLAC_24_96", 8 },   // Stored by the former SquidWTF Qobuz source, the same as FLAC_24_LOW
+        { "FLAC_24_HIGH", 9 },
+        { "FLAC_24_192", 9 }   // Stored by the former SquidWTF Qobuz source, the same as FLAC_24_HIGH
     };
 
 

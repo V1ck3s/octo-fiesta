@@ -33,6 +33,12 @@ public interface ILocalLibraryService
     /// Gets the full mapping for an external song (includes quality info)
     /// </summary>
     Task<LocalSongMapping?> GetMappingForExternalSongAsync(string externalProvider, string externalId);
+
+    /// <summary>
+    /// Remembers that the provider has nothing better than the downloaded file at this target
+    /// quality, so the track is not downloaded again for nothing, even after a restart
+    /// </summary>
+    Task MarkUpgradeUnavailableAsync(string externalProvider, string externalId, string targetQuality);
     
     /// <summary>
     /// Gets the mapping between external ID and local ID
@@ -40,9 +46,20 @@ public interface ILocalLibraryService
     Task<string?> GetLocalIdForExternalSongAsync(string externalProvider, string externalId);
 
     /// <summary>
+    /// Gets the mapping for a song addressed by its Subsonic library ID
+    /// </summary>
+    Task<LocalSongMapping?> GetMappingForLocalIdAsync(string localSubsonicId);
+
+    /// <summary>
     /// Triggers or waits for library indexing, then resolves the local ID.
     /// </summary>
     Task<string?> WaitForLocalIdAfterScanAsync(string externalProvider, string externalId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Waits for an external song being downloaded elsewhere to reach the library, without
+    /// triggering a scan. Returns null if it is still missing after <paramref name="timeout"/>.
+    /// </summary>
+    Task<string?> WaitForLocalIdAsync(string externalProvider, string externalId, TimeSpan timeout, CancellationToken cancellationToken = default);
     
     /// <summary>
     /// Parses a song ID to determine if it is external or local

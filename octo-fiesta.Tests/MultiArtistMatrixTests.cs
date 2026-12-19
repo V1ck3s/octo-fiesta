@@ -3,8 +3,8 @@ using octo_fiesta.Models.Settings;
 using octo_fiesta.Models.Subsonic;
 using octo_fiesta.Services.Deezer;
 using octo_fiesta.Services.Qobuz;
-using octo_fiesta.Services.SquidWTF;
 using octo_fiesta.Services.Subsonic;
+using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -106,23 +106,12 @@ public class MultiArtistMatrixTests
             Mock.Of<ILogger<YandexMetadataService>>());
     }
 
-    private static SquidWTFMetadataService SquidWtfTidal(string json)
-    {
-        var factory = Factory(JsonHandler(json));
-        var settings = Options.Create(new SquidWTFSettings
-        {
-            Source = "Tidal",
-            Instances = new List<string> { "https://inst1.test" }
-        });
-        var instanceManager = new SquidWTFInstanceManager(
-            factory, settings, Mock.Of<ILogger<SquidWTFInstanceManager>>());
-        return new SquidWTFMetadataService(
-            factory,
-            settings,
+    private static TidalMetadataService Tidal(string json) =>
+        new(new TidalHifiApi(Factory(JsonHandler(json)),
+                Options.Create(new TidalSettings { HifiApiUrl = "http://hifi.test" }),
+                Mock.Of<ILogger<TidalHifiApi>>()),
             Options.Create(new SubsonicSettings()),
-            instanceManager,
-            Mock.Of<ILogger<SquidWTFMetadataService>>());
-    }
+            Mock.Of<ILogger<TidalMetadataService>>());
 
     // ---- fixtures (multi-artist payloads) ----
 
@@ -203,7 +192,7 @@ public class MultiArtistMatrixTests
     private static Task<Song?> DeezerSong() => Deezer(DeezerTrackJson).GetSongAsync("deezer", "123");
     private static Task<Song?> QobuzSong() => Qobuz(QobuzTrackJson).GetSongAsync("qobuz", "123456789");
     private static Task<Song?> YandexSong() => Yandex(YandexTrackJson).GetSongAsync("yandex", "88633197:17743572");
-    private static Task<Song?> TidalSong() => SquidWtfTidal(TidalTrackJson).GetSongAsync("squidwtf", "555");
+    private static Task<Song?> TidalSong() => Tidal(TidalTrackJson).GetSongAsync("tidal", "555");
 
     // =====================================================================
     // Provider dimension: Song.Artists is populated with id + name
@@ -250,7 +239,7 @@ public class MultiArtistMatrixTests
         var song = await TidalSong();
         Assert.NotNull(song);
         Assert.Equal(
-            new[] { ("ext-squidwtf-artist-10", "Tidal Main"), ("ext-squidwtf-artist-11", "Tidal Feat") },
+            new[] { ("ext-tidal-artist-10", "Tidal Main"), ("ext-tidal-artist-11", "Tidal Feat") },
             song!.Artists.Select(a => (a.Id, a.Name)));
     }
 
@@ -294,7 +283,7 @@ public class MultiArtistMatrixTests
     public async Task Tidal_Subsonic_EmitsArtists()
     {
         var song = (await TidalSong())!;
-        var expected = new[] { ("ext-squidwtf-artist-10", "Tidal Main"), ("ext-squidwtf-artist-11", "Tidal Feat") };
+        var expected = new[] { ("ext-tidal-artist-10", "Tidal Main"), ("ext-tidal-artist-11", "Tidal Feat") };
         Assert.Equal(expected, JsonArtists(song));
         Assert.Equal(expected, XmlArtists(song));
     }

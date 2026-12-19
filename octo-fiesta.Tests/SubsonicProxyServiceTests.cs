@@ -139,6 +139,29 @@ public class SubsonicProxyServiceTests
     }
 
     [Fact]
+    public async Task RelayAsync_SendsRepeatedIdsAsSeparateParameters()
+    {
+        HttpRequestMessage? capturedRequest = null;
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .Callback<HttpRequestMessage, CancellationToken>((req, ct) => capturedRequest = req)
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()) });
+
+        var parameters = new Dictionary<string, string>
+        {
+            { "playlistId", "p1" },
+            { "songIdToAdd", "a,b" },
+            { "comment", "rock, pop" }
+        };
+
+        await _service.RelayAsync("rest/updatePlaylist", parameters);
+
+        Assert.Equal("playlistId=p1&songIdToAdd=a&songIdToAdd=b&comment=rock%2C%20pop", capturedRequest!.RequestUri!.Query.TrimStart('?'));
+    }
+
+    [Fact]
     public async Task RelayAsync_HttpError_ThrowsException()
     {
         // Arrange
@@ -419,5 +442,65 @@ public class SubsonicProxyServiceTests
         // Assert
         var objectResult = Assert.IsType<ObjectResult>(result);
         Assert.Equal(500, objectResult.StatusCode);
+    }
+
+    [Fact]
+    public async Task RelayRequestAsync_ForwardsNavidromeResponseHeaders()
+    {
+        // Arrange
+        var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent("[]"u8.ToArray())
+        };
+        responseMessage.Headers.TryAddWithoutValidation("X-Total-Count", "2076");
+        responseMessage.Headers.TryAddWithoutValidation("X-Nd-Authorization", "Bearer jwt");
+
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(responseMessage);
+
+        var request = new DefaultHttpContext().Request;
+        request.Method = "GET";
+
+        // Act
+        var result = await _service.RelayRequestAsync("api/artist", request);
+
+        // Assert
+        Assert.Equal(new[] { "2076" }, result.Headers["X-Total-Count"]);
+        Assert.Equal(new[] { "Bearer jwt" }, result.Headers["X-Nd-Authorization"]);
+    }
+
+    [Fact]
+    public async Task RelayRequestAsync_DropsBodyAndCorsResponseHeaders()
+    {
+        // Arrange
+        var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent("[]"u8.ToArray())
+        };
+        responseMessage.Content.Headers.ContentType =
+            new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        responseMessage.Headers.TryAddWithoutValidation("Access-Control-Allow-Origin", "http://upstream");
+        responseMessage.Headers.TryAddWithoutValidation("Transfer-Encoding", "chunked");
+
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(responseMessage);
+
+        var request = new DefaultHttpContext().Request;
+        request.Method = "GET";
+
+        // Act
+        var result = await _service.RelayRequestAsync("api/artist", request);
+
+        // Assert
+        Assert.DoesNotContain("Access-Control-Allow-Origin", result.Headers.Keys);
+        Assert.DoesNotContain("Transfer-Encoding", result.Headers.Keys);
+        Assert.DoesNotContain("Content-Length", result.Headers.Keys);
+        Assert.DoesNotContain("Content-Type", result.Headers.Keys);
     }
 }

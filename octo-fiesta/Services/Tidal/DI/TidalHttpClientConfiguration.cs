@@ -17,6 +17,11 @@ public static class TidalHttpClientConfiguration
     public const string MediaClientName = "TidalMedia";
 
     /// <summary>
+    /// Client for a self-hosted hifi-api instance, which holds the Tidal accounts itself.
+    /// </summary>
+    public const string HifiApiClientName = "TidalHifiApi";
+
+    /// <summary>
     /// User agent of the device client whose credentials drive the OAuth flow. Tidal's CDN
     /// rejects requests that do not look like a known client.
     /// </summary>
@@ -26,6 +31,11 @@ public static class TidalHttpClientConfiguration
     {
         client.Timeout = TimeSpan.FromSeconds(30);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+    }
+
+    public static void ConfigureHifiApiClient(HttpClient client)
+    {
+        client.Timeout = TimeSpan.FromSeconds(30);
     }
 
     public static void ConfigureMediaClient(HttpClient client)

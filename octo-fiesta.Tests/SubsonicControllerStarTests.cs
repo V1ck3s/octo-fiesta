@@ -218,7 +218,7 @@ public class SubsonicControllerStarTests
         var controller = CreateController(
             queryParams: new Dictionary<string, string>
             {
-                { "id", "pl-squidwtf-99999" }
+                { "id", "pl-tidal-99999" }
             },
             playlistSyncService: playlistSyncService);
         
@@ -324,14 +324,14 @@ public class SubsonicControllerStarTests
     }
 
     [Fact]
-    public async Task Star_WithSquidWTFPlaylistInAlbumId_DetectsCorrectly()
+    public async Task Star_WithTidalPlaylistInAlbumId_DetectsCorrectly()
     {
-        // Arrange - SquidWTF (Tidal) playlist via albumId
+        // Arrange - Tidal playlist via albumId
         var playlistSyncService = CreateRealPlaylistSyncService();
         var controller = CreateController(
             queryParams: new Dictionary<string, string>
             {
-                { "albumId", "pl-squidwtf-tidal-playlist-123" }
+                { "albumId", "pl-tidal-abc-123" }
             },
             playlistSyncService: playlistSyncService);
         

@@ -24,10 +24,14 @@ body:
       description: Which music service are you using?
       options:
         - Local
+        - YouTube Music
         - Deezer
         - Qobuz
-        - SquidWTF (Tidal)
-        - SquidWTF (Qobuz)
+        - Tidal
+        - Tidal (hifi-api instance)
+        - Apple Music
+        - Yandex Music
+        - SquidWTF (v0.11 and older)
     validations:
       required: true
 

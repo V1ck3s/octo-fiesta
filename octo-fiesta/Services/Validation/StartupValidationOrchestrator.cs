@@ -37,7 +37,16 @@ public class StartupValidationOrchestrator : IHostedService
             WriteConfigLine("Music Service", settings.MusicService.ToString());
             WriteConfigLine("Storage Mode", settings.StorageMode.ToString());
             WriteConfigLine("Download Mode", settings.DownloadMode.ToString());
+            WriteConfigLine("Star Mode", settings.StarMode.ToString());
             WriteConfigLine("External Playlists", settings.EnableExternalPlaylists ? "Enabled" : "Disabled");
+            if (settings.MusicBrainzLookup)
+                WriteConfigLine("MusicBrainz Lookup", "Enabled");
+            if (!settings.ReuseLibraryTracks)
+                WriteConfigLine("Reuse Library Tracks", "Disabled");
+            if (settings.ExternalAdminsOnly)
+                WriteConfigLine("Streaming Provider", "Admins only");
+            if (!string.IsNullOrWhiteSpace(settings.TrustedProxies))
+                WriteConfigLine("Trusted Proxies", settings.TrustedProxies);
         });
 
         // Run all validators

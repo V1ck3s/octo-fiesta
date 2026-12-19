@@ -178,6 +178,9 @@ public class TidalItemWrapper
 
 public class TidalTrack
 {
+    [JsonPropertyName("mediaMetadata")]
+    public TidalMediaMetadata? MediaMetadata { get; set; }
+
     [JsonPropertyName("id")]
     public long Id { get; set; }
 
@@ -225,10 +228,28 @@ public class TidalTrack
 
     [JsonPropertyName("album")]
     public TidalAlbum? Album { get; set; }
+
+    /// <summary>
+    /// The mixes Tidal builds from the track, by kind, such as TRACK_MIX for its radio.
+    /// </summary>
+    [JsonPropertyName("mixes")]
+    public Dictionary<string, string>? Mixes { get; set; }
+}
+
+/// <summary>
+/// A track Tidal recommends after another one.
+/// </summary>
+public class TidalRecommendation
+{
+    [JsonPropertyName("track")]
+    public TidalTrack? Track { get; set; }
 }
 
 public class TidalAlbum
 {
+    [JsonPropertyName("upc")]
+    public string? Upc { get; set; }
+
     [JsonPropertyName("id")]
     public long Id { get; set; }
 
@@ -276,6 +297,12 @@ public class TidalArtist
 
     [JsonPropertyName("picture")]
     public string? Picture { get; set; }
+
+    /// <summary>
+    /// The mixes Tidal builds from the artist, by kind, such as ARTIST_MIX for its radio.
+    /// </summary>
+    [JsonPropertyName("mixes")]
+    public Dictionary<string, string>? Mixes { get; set; }
 }
 
 public class TidalPlaylist
@@ -380,3 +407,12 @@ public class TidalManifest
 }
 
 #endregion
+
+/// <summary>
+/// The audio tiers a track is available in, e.g. LOSSLESS, HIRES_LOSSLESS.
+/// </summary>
+public class TidalMediaMetadata
+{
+    [JsonPropertyName("tags")]
+    public List<string>? Tags { get; set; }
+}
