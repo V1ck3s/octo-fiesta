@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Options;
 using octo_fiesta.Models.Settings;
 using octo_fiesta.Services.Validation;
-using YoutubeExplode;
 
 namespace octo_fiesta.Services.YouTubeMusic;
 
@@ -53,7 +52,11 @@ public class YouTubeMusicStartupValidator : BaseStartupValidator
             }
             WriteStatus("Catalog", "REACHABLE", ConsoleColor.Green);
 
-            var manifest = await new YoutubeClient(_httpClient).Videos.Streams.GetManifestAsync(song.ExternalId, cancellationToken);
+            // The session downloads use, so that a visitor YouTube rejects shows here and is renewed
+            var session = _serviceProvider.GetRequiredService<YouTubeVisitorSession>();
+            var manifest = await session.RunAsync(
+                youtube => youtube.Videos.Streams.GetManifestAsync(song.ExternalId, cancellationToken).AsTask(),
+                cancellationToken);
             if (!manifest.GetAudioOnlyStreams().Any())
             {
                 WriteStatus("Streams", "NONE", ConsoleColor.Red);
