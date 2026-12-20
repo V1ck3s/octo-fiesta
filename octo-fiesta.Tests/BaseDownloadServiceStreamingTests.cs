@@ -74,6 +74,31 @@ public class BaseDownloadServiceStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task Download_WaitsForPendingMetadataBeforeTagging()
+    {
+        var service = CreateService();
+        var metadata = new TaskCompletionSource();
+        service.PendingMetadata = metadata.Task;
+        var track = service.AddTrack("1", length: FlacHeader.Length + 5);
+
+        await track.WriteAsync(FlacHeader);
+        var (stream, _) = await service.DownloadAndStreamAsync("fake", "1").WaitAsync(Timeout);
+        await track.WriteAsync([1, 2, 3, 4, 5]);
+        await track.CompleteAsync();
+        await using (stream)
+        {
+            await stream.CopyToAsync(Stream.Null).WaitAsync(Timeout);
+        }
+
+        // The bytes are all on disk, but tagging (and so completion) waits for the metadata
+        await Task.Delay(300);
+        Assert.NotEqual(DownloadStatus.Completed, service.GetDownloadStatus("ext-fake-1")?.Status);
+
+        metadata.SetResult();
+        await WaitForStatusAsync(service, "ext-fake-1", DownloadStatus.Completed);
+    }
+
+    [Fact]
     public async Task DownloadAndStreamAsync_IsNotQueuedBehindBackgroundDownloads()
     {
         var service = CreateService();
@@ -622,6 +647,7 @@ public class BaseDownloadServiceStreamingTests : IDisposable
         public ConcurrentBag<string> RequestedTracks { get; } = new();
         public ConcurrentDictionary<string, Song> RequestedSongs { get; } = new();
         public bool ListingNamesEveryArtist { get; set; } = true;
+        public Task? PendingMetadata { get; set; }
         protected override bool AlbumListingNamesEveryArtist => ListingNamesEveryArtist;
 
         protected override string ProviderName => "fake";
@@ -651,7 +677,7 @@ public class BaseDownloadServiceStreamingTests : IDisposable
             RequestedTracks.Add(trackId);
             RequestedSongs[trackId] = song;
             var track = _tracks[trackId];
-            return Task.FromResult(new DownloadResult(track.Stream, ".flac", "FLAC") { ContentLength = track.Length });
+            return Task.FromResult(new DownloadResult(track.Stream, ".flac", "FLAC") { ContentLength = track.Length, PendingMetadata = PendingMetadata });
         }
     }
 }

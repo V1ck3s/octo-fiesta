@@ -546,6 +546,12 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         /// the stream yields exactly that many bytes; it lets playback start before the download ends.
         /// </summary>
         public long? ContentLength { get; init; }
+
+        /// <summary>
+        /// Metadata the provider is still fetching (e.g. a description read in parallel with the
+        /// stream). Awaited just before the finished file is tagged. Must not throw.
+        /// </summary>
+        public Task? PendingMetadata { get; init; }
     }
 
     /// <summary>
@@ -1076,6 +1082,12 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             // Detect actual audio format from magic bytes and rename if the extension is wrong.
             // This catches cases where the stream is raw FLAC but we assumed MP4 container.
             workPath = CorrectExtensionIfNeeded(workPath);
+
+            // Metadata the provider fetched in parallel with the stream lands before the tags are written
+            if (result.PendingMetadata is { } pendingMetadata)
+            {
+                await pendingMetadata.WaitAsync(cancellationToken);
+            }
 
             await WriteMetadataAsync(workPath, song, cancellationToken);
 
