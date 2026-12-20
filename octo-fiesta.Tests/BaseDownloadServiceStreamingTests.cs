@@ -74,6 +74,39 @@ public class BaseDownloadServiceStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task TryOpenFinishedStream_AfterAStreamedDownloadFinishes_ReturnsTheRawFile()
+    {
+        var service = CreateService();
+        var track = service.AddTrack("1", length: FlacHeader.Length + 5);
+
+        await track.WriteAsync(FlacHeader);
+        var (stream, _) = await service.DownloadAndStreamAsync("fake", "1").WaitAsync(Timeout);
+        await track.WriteAsync([1, 2, 3, 4, 5]);
+        await track.CompleteAsync();
+        await using (stream)
+        {
+            await stream.CopyToAsync(Stream.Null).WaitAsync(Timeout);
+        }
+        await WaitForStatusAsync(service, "ext-fake-1", DownloadStatus.Completed);
+
+        var finished = service.TryOpenFinishedStream("fake", "1");
+
+        Assert.NotNull(finished);
+        await using var raw = finished!.Value.Stream;
+        using var copy = new MemoryStream();
+        await raw.CopyToAsync(copy).WaitAsync(Timeout);
+        Assert.Equal(FlacHeader.Concat(new byte[] { 1, 2, 3, 4, 5 }), copy.ToArray());
+    }
+
+    [Fact]
+    public void TryOpenFinishedStream_WhenTheTrackWasNeverStreamed_ReturnsNull()
+    {
+        var service = CreateService();
+
+        Assert.Null(service.TryOpenFinishedStream("fake", "never"));
+    }
+
+    [Fact]
     public async Task DownloadAndStreamAsync_IsNotQueuedBehindBackgroundDownloads()
     {
         var service = CreateService();

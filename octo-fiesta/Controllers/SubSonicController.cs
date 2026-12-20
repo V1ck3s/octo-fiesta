@@ -243,6 +243,13 @@ public partial class SubsonicController : ControllerBase
         // The player asks for the cover as playback starts; have it ready by then
         _coverArt.Prefetch(provider!, externalId!);
 
+        // A client that started on the raw bytes of a streamed download keeps getting them while they
+        // are kept: the tagged library copy has a different layout, so its seeks would land elsewhere.
+        if (_downloadService.TryOpenFinishedStream(provider!, externalId!) is { } finished)
+        {
+            return File(finished.Stream, GetContentType(finished.FilePath), enableRangeProcessing: true);
+        }
+
         // Serve an already-owned copy from the library instead of re-downloading. A copy
         // below the target quality is still served right away, the upgrade runs in background.
         var ownedSongId = await _localLibraryService.GetLocalIdForExternalSongAsync(provider!, externalId!);

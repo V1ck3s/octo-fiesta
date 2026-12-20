@@ -177,6 +177,20 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         return await DownloadSongInternalAsync(externalProvider, externalId, triggerAlbumDownload: true, forcePermanent: true, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public (Stream Stream, string FilePath)? TryOpenFinishedStream(string externalProvider, string externalId)
+    {
+        if (!SubsonicSettings.StreamWhileDownloading || externalProvider != ProviderName)
+        {
+            return null;
+        }
+
+        var songId = $"ext-{ProviderName}-{externalId}";
+        return _finishedStreams.TryGetValue(songId, out var finished) && finished.TryOpenReader() is { } reader
+            ? (reader, finished.TargetPath)
+            : null;
+    }
+
     /// <summary>
     /// Serves the finished track. With StreamWhileDownloading, returns a stream as soon as the
     /// first bytes of the track are on disk when the provider supports it; tagging, library
@@ -193,10 +207,9 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         }
         else
         {
-            var songId = $"ext-{ProviderName}-{externalId}";
-            if (_finishedStreams.TryGetValue(songId, out var finished) && finished.TryOpenReader() is { } finishedReader)
+            if (TryOpenFinishedStream(externalProvider, externalId) is { } finishedStream)
             {
-                return (finishedReader, finished.TargetPath);
+                return finishedStream;
             }
 
             // Playback skips the background queue, and follows the track's download if one is already running
