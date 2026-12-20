@@ -292,6 +292,28 @@ public class SubsonicSettings
     /// Environment variable: STREAM_PREBUFFER_SECONDS. 0 starts as soon as the format is known.
     /// </summary>
     public double StreamPrebufferSeconds { get; set; } = 3;
+
+    /// <summary>
+    /// Milliseconds search3 waits for the provider before answering with local results only.
+    /// The provider search keeps running and is not merged. 0 waits as long as the provider takes.
+    /// Environment variable: EXTERNAL_SEARCH_TIMEOUT_MS (default: 0)
+    /// </summary>
+    public int ExternalSearchTimeoutMs { get; set; } = 0;
+
+    /// <summary>
+    /// A search3 whose songCount, albumCount and artistCount are all given and at most this value
+    /// is treated as a typing suggestion and answered from the library only, so partial queries
+    /// never reach the provider. 0 sends every search to the provider.
+    /// Environment variable: SUGGESTION_MAX_COUNT (default: 0)
+    /// </summary>
+    public int SuggestionMaxCount { get; set; } = 0;
+
+    /// <summary>
+    /// Most provider results per category merged into search3, added on the first page only
+    /// (songOffset 0) so later pages never repeat them. 0 asks the provider for as many as the client.
+    /// Environment variable: EXTERNAL_SEARCH_MAX_RESULTS (default: 0)
+    /// </summary>
+    public int ExternalSearchMaxResults { get; set; } = 0;
     
     /// <summary>
     /// Template for organizing downloaded files into folders (default: {artist}/{album}/{track} - {title})

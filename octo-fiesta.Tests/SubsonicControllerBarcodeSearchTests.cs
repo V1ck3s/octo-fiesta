@@ -24,7 +24,8 @@ public class SubsonicControllerBarcodeSearchTests
         Mock<ILocalLibraryService> localLibraryServiceMock,
         Mock<IMusicMetadataService> metadataServiceMock,
         string query,
-        out List<string> capturedProxyUrls)
+        out List<string> capturedProxyUrls,
+        SubsonicSettings? settingsOverride = null)
     {
         var requestParser = new SubsonicRequestParser();
         var responseBuilder = new SubsonicResponseBuilder();
@@ -32,7 +33,7 @@ public class SubsonicControllerBarcodeSearchTests
             responseBuilder,
             new Mock<ILogger<SubsonicModelMapper>>().Object);
 
-        var settings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533" });
+        var settings = Options.Create(settingsOverride ?? new SubsonicSettings { Url = "http://localhost:4533" });
 
         var urls = new List<string>();
         capturedProxyUrls = urls;

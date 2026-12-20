@@ -54,6 +54,12 @@ services:
       - Subsonic__StreamWhileDownloading=${STREAM_WHILE_DOWNLOADING:-false}
       # Seconds of audio downloaded before an undownloaded track starts playing (default: 3)
       - Subsonic__StreamPrebufferSeconds=${STREAM_PREBUFFER_SECONDS:-3}
+      # Milliseconds search waits for the provider before answering with library results only, 0 to wait (default: 0)
+      - Subsonic__ExternalSearchTimeoutMs=${EXTERNAL_SEARCH_TIMEOUT_MS:-0}
+      # Searches asking for at most this many songs, albums and artists are typing suggestions and stay local, 0 to disable (default: 0)
+      - Subsonic__SuggestionMaxCount=${SUGGESTION_MAX_COUNT:-0}
+      # Most provider results per category in a search, first page only, 0 for no cap (default: 0)
+      - Subsonic__ExternalSearchMaxResults=${EXTERNAL_SEARCH_MAX_RESULTS:-0}
       # Disable triggering a library scan after a download completes (default: false)
       # Useful if your Subsonic server or an external automation already picks up new files
       - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN:-false}
