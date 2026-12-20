@@ -104,16 +104,7 @@ public partial class SubsonicController : ControllerBase
         
         if (string.IsNullOrWhiteSpace(cleanQuery))
         {
-            try
-            {
-                var result = await _proxyService.RelayAsync("rest/search3", parameters);
-                var contentType = result.ContentType ?? $"application/{format}";
-                return File(result.Body, contentType);
-            }
-            catch
-            {
-                return _responseBuilder.CreateResponse(format, "searchResult3", new { });
-            }
+            return await RelayLocalSearchAsync(parameters, format);
         }
 
         // A barcode (UPC/EAN) query asks for the one album carrying it, e.g. a client
@@ -163,13 +154,21 @@ public partial class SubsonicController : ControllerBase
             }
         }
 
+        var sc = int.TryParse(parameters.GetValueOrDefault("songCount", "20"), out var parsedSc) ? parsedSc : 20;
+        var ac = int.TryParse(parameters.GetValueOrDefault("albumCount", "20"), out var parsedAc) ? parsedAc : 20;
+        var arc = int.TryParse(parameters.GetValueOrDefault("artistCount", "20"), out var parsedArc) ? parsedArc : 20;
+
+        // Typing suggestions and later result pages stay local when configured (both off by default).
+        if (IsSuggestionSized(parameters) || IsLaterPage(parameters))
+        {
+            return await RelayLocalSearchAsync(parameters, format);
+        }
+
+        var max = _subsonicSettings.ExternalSearchMaxResults;
+        int Cap(int count) => max > 0 ? Math.Min(count, max) : count;
+
         var subsonicTask = _proxyService.RelaySafeAsync("rest/search3", parameters);
-        var externalTask = _metadataService.SearchAllAsync(
-            cleanQuery,
-            int.TryParse(parameters.GetValueOrDefault("songCount", "20"), out var sc) ? sc : 20,
-            int.TryParse(parameters.GetValueOrDefault("albumCount", "20"), out var ac) ? ac : 20,
-            int.TryParse(parameters.GetValueOrDefault("artistCount", "20"), out var arc) ? arc : 20
-        );
+        var externalTask = _metadataService.SearchAllAsync(cleanQuery, Cap(sc), Cap(ac), Cap(arc));
         
         // Playlists are merged into the album section (search3 has no playlist field),
         // so the limit is capped low to avoid masking real albums.
@@ -177,15 +176,80 @@ public partial class SubsonicController : ControllerBase
             ? _metadataService.SearchPlaylistsAsync(cleanQuery, Math.Min(ac, 5))
             : Task.FromResult(new List<ExternalPlaylist>());
 
-        await Task.WhenAll(subsonicTask, externalTask, playlistTask);
-
+        var externalResult = await WithinSearchDeadlineAsync(externalTask, new SearchResult(), "search");
+        var playlists = await WithinSearchDeadlineAsync(playlistTask, new List<ExternalPlaylist>(), "playlist search");
         var subsonicResult = await subsonicTask;
-        var externalResult = await externalTask;
+
+        if (max > 0)
+        {
+            // A copy, because the provider's result may be cached and shared.
+            externalResult = new SearchResult
+            {
+                Songs = externalResult.Songs.Take(max).ToList(),
+                Albums = externalResult.Albums.Take(max).ToList(),
+                Artists = externalResult.Artists.Take(max).ToList(),
+            };
+        }
+
         // A provider that pads playlist search rather than returning nothing puts
         // unrelated entries in the album section. Keep only what answers the query.
-        var playlistResult = PlaylistRelevanceFilter.Apply(cleanQuery, await playlistTask);
+        var playlistResult = PlaylistRelevanceFilter.Apply(cleanQuery, playlists);
 
         return await MergeSearchResultsAsync(subsonicResult, externalResult, playlistResult, format, parameters);
+    }
+
+    /// <summary>
+    /// Relays search3 to the Subsonic server untouched (library results only).
+    /// </summary>
+    private async Task<IActionResult> RelayLocalSearchAsync(Dictionary<string, string> parameters, string format)
+    {
+        try
+        {
+            var result = await _proxyService.RelayAsync("rest/search3", parameters);
+            var contentType = result.ContentType ?? $"application/{format}";
+            return File(result.Body, contentType);
+        }
+        catch
+        {
+            return _responseBuilder.CreateResponse(format, "searchResult3", new { });
+        }
+    }
+
+    /// <summary>
+    /// A request whose three counts are all given and at most SuggestionMaxCount is a typing suggestion.
+    /// </summary>
+    private bool IsSuggestionSized(Dictionary<string, string> parameters)
+    {
+        var limit = _subsonicSettings.SuggestionMaxCount;
+        if (limit <= 0) return false;
+        foreach (var key in new[] { "songCount", "albumCount", "artistCount" })
+        {
+            if (!parameters.TryGetValue(key, out var value) || !int.TryParse(value, out var count) || count > limit)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// With a result cap, provider results are only merged into the first page.
+    /// </summary>
+    private bool IsLaterPage(Dictionary<string, string> parameters)
+        => _subsonicSettings.ExternalSearchMaxResults > 0
+           && int.TryParse(parameters.GetValueOrDefault("songOffset", "0"), out var offset) && offset > 0;
+
+    /// <summary>
+    /// Waits for a provider search at most ExternalSearchTimeoutMs, then answers with the fallback.
+    /// A late search keeps running in the background and its failure is observed, not thrown.
+    /// </summary>
+    private async Task<T> WithinSearchDeadlineAsync<T>(Task<T> task, T fallback, string what)
+    {
+        var timeout = _subsonicSettings.ExternalSearchTimeoutMs;
+        if (timeout <= 0) return await task;
+        if (await Task.WhenAny(task, Task.Delay(timeout)) == task) return await task;
+
+        _logger.LogInformation("Provider {What} took longer than {Timeout} ms; answering with library results", what, timeout);
+        _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        return fallback;
     }
 
     /// <summary>
