@@ -773,19 +773,58 @@ public partial class SubsonicController : ControllerBase
     {
         var parameters = await ExtractAllParameters();
         var artistName = parameters.GetValueOrDefault("artist", "");
+        var artistId = parameters.GetValueOrDefault("id", "");
         var format = parameters.GetValueOrDefault("f", "xml");
 
-        if (string.IsNullOrWhiteSpace(artistName))
+        if (string.IsNullOrWhiteSpace(artistName) && string.IsNullOrWhiteSpace(artistId))
         {
             return _responseBuilder.CreateError(format, 10, "Missing artist parameter");
+        }
+
+        // OpenSubsonic topSongsByArtistId: Navidrome advertises it and this proxy relays the
+        // extension list, so clients (Feishin) send id=<artistId> with no artist name. The
+        // provider search needs the name, so look it up from the id.
+        var relayParameters = parameters;
+        if (string.IsNullOrWhiteSpace(artistName))
+        {
+            var (isExternal, provider, _, externalId) = _localLibraryService.ParseExternalId(artistId);
+            if (isExternal)
+            {
+                Artist? external = null;
+                try
+                {
+                    external = await _metadataService.GetArtistAsync(provider!, externalId!);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "getTopSongs: provider artist lookup failed for {Id}", artistId);
+                }
+                if (external == null || string.IsNullOrWhiteSpace(external.Name))
+                {
+                    return _responseBuilder.CreateError(format, 70, "Artist not found");
+                }
+
+                artistName = external.Name;
+                // Navidrome has no record of an ext- id: ask it by name instead.
+                relayParameters = new Dictionary<string, string>(parameters);
+                relayParameters.Remove("id");
+                relayParameters["artist"] = artistName;
+            }
+            else
+            {
+                artistName = await GetLocalArtistNameAsync(artistId, parameters) ?? "";
+                // Navidrome resolves its own id; without a name only the provider merge is skipped.
+            }
         }
 
         var count = int.TryParse(parameters.GetValueOrDefault("count", "50"), out var parsedCount) && parsedCount > 0
             ? parsedCount
             : 50;
 
-        var navidromeTask = _proxyService.RelaySafeAsync("rest/getTopSongs", parameters);
-        var externalTask = SearchArtistCatalogSafeAsync(artistName, count);
+        var navidromeTask = _proxyService.RelaySafeAsync("rest/getTopSongs", relayParameters);
+        var externalTask = string.IsNullOrWhiteSpace(artistName)
+            ? Task.FromResult(new List<Song>())
+            : SearchArtistCatalogSafeAsync(artistName, count);
 
         await Task.WhenAll(navidromeTask, externalTask);
 
@@ -863,6 +902,40 @@ public partial class SubsonicController : ControllerBase
             version = "1.16.1",
             topSongs = new { song = mergedSongs }
         });
+    }
+
+    /// <summary>
+    /// The name of a library artist, from Navidrome's getArtist. Null when Navidrome
+    /// does not know the id or does not answer.
+    /// </summary>
+    private async Task<string?> GetLocalArtistNameAsync(string artistId, Dictionary<string, string> parameters)
+    {
+        var artistParameters = BuildJsonRelayParameters(parameters);
+        artistParameters.Remove("count");
+        artistParameters["id"] = artistId;
+
+        var result = await _proxyService.RelaySafeAsync("rest/getArtist", artistParameters);
+        if (!result.Success || result.Body == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(result.Body));
+            if (doc.RootElement.TryGetProperty("subsonic-response", out var response) &&
+                response.TryGetProperty("artist", out var artist) &&
+                artist.TryGetProperty("name", out var name) &&
+                name.ValueKind == JsonValueKind.String)
+            {
+                return name.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
     }
 
     /// <summary>
