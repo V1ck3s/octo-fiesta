@@ -54,8 +54,11 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
     // A finished download that was streamed keeps serving its raw file for the track's length
     // plus this margin. The tagged file has a different layout, so a client that started on the raw
     // bytes would land elsewhere when seeking in it.
-    private static readonly TimeSpan FinishedStreamMargin = TimeSpan.FromMinutes(10);
+    /// <summary>How long a finished stream's raw file outlives the track's duration.</summary>
+    protected virtual TimeSpan FinishedStreamMargin => TimeSpan.FromMinutes(10);
     private readonly ConcurrentDictionary<string, ProgressiveDownload> _finishedStreams = new();
+    // When each kept raw file may go; every open pushes it back (a replay keeps the offsets its seeks rely on).
+    private readonly ConcurrentDictionary<ProgressiveDownload, DateTime> _finishedStreamDeadlines = new();
     private volatile bool _disposed;
 
     // Enough bytes to recognise the audio format before the content type is sent
@@ -177,6 +180,23 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         return await DownloadSongInternalAsync(externalProvider, externalId, triggerAlbumDownload: true, forcePermanent: true, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public (Stream Stream, string FilePath)? TryOpenFinishedStream(string externalProvider, string externalId)
+    {
+        if (!SubsonicSettings.StreamWhileDownloading || externalProvider != ProviderName)
+        {
+            return null;
+        }
+
+        var songId = $"ext-{ProviderName}-{externalId}";
+        if (!_finishedStreams.TryGetValue(songId, out var finished) || finished.TryOpenReader() is not { } reader)
+        {
+            return null;
+        }
+        _finishedStreamDeadlines[finished] = DateTime.UtcNow + FinishedStreamKeep(finished);
+        return (reader, finished.TargetPath);
+    }
+
     /// <summary>
     /// Serves the finished track. With StreamWhileDownloading, returns a stream as soon as the
     /// first bytes of the track are on disk when the provider supports it; tagging, library
@@ -193,10 +213,9 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
         }
         else
         {
-            var songId = $"ext-{ProviderName}-{externalId}";
-            if (_finishedStreams.TryGetValue(songId, out var finished) && finished.TryOpenReader() is { } finishedReader)
+            if (TryOpenFinishedStream(externalProvider, externalId) is { } finishedStream)
             {
-                return (finishedReader, finished.TargetPath);
+                return finishedStream;
             }
 
             // Playback skips the background queue, and follows the track's download if one is already running
@@ -1284,15 +1303,23 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             return;
         }
 
-        var keepFor = TimeSpan.FromSeconds(finished.DurationSeconds ?? 0) + FinishedStreamMargin;
-        _ = Task.Delay(keepFor).ContinueWith(_ =>
+        _finishedStreamDeadlines[finished] = DateTime.UtcNow + FinishedStreamKeep(finished);
+        _ = Task.Run(async () =>
         {
+            while (_finishedStreamDeadlines.TryGetValue(finished, out var deadline) && deadline > DateTime.UtcNow)
+            {
+                await Task.Delay(deadline - DateTime.UtcNow);
+            }
+            _finishedStreamDeadlines.TryRemove(finished, out _);
             if (_finishedStreams.TryRemove(new KeyValuePair<string, ProgressiveDownload>(songId, finished)))
             {
                 TryDeleteStreamingFile(finished.PartPath);
             }
-        }, TaskScheduler.Default);
+        });
     }
+
+    private TimeSpan FinishedStreamKeep(ProgressiveDownload finished) =>
+        TimeSpan.FromSeconds(finished.DurationSeconds ?? 0) + FinishedStreamMargin;
 
     /// <summary>
     /// Deletes the raw files still kept for finished streams.
