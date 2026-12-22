@@ -99,6 +99,38 @@ public class BaseDownloadServiceStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task TryOpenFinishedStream_EachOpenExtendsHowLongTheRawFileIsKept()
+    {
+        // A replay that starts on the raw file must not lose it mid-track: its seeks need the same byte offsets.
+        var service = CreateService();
+        service.Margin = TimeSpan.FromMilliseconds(600);
+        var track = service.AddTrack("1", length: FlacHeader.Length + 5);
+
+        await track.WriteAsync(FlacHeader);
+        var (stream, _) = await service.DownloadAndStreamAsync("fake", "1").WaitAsync(Timeout);
+        await track.WriteAsync([1, 2, 3, 4, 5]);
+        await track.CompleteAsync();
+        await using (stream)
+        {
+            await stream.CopyToAsync(Stream.Null).WaitAsync(Timeout);
+        }
+        await WaitForStatusAsync(service, "ext-fake-1", DownloadStatus.Completed);
+
+        await Task.Delay(400);
+        var replay = service.TryOpenFinishedStream("fake", "1");
+        Assert.NotNull(replay);
+        await replay!.Value.Stream.DisposeAsync();
+
+        await Task.Delay(400); // past the first deadline, inside the one the replay set
+        var seek = service.TryOpenFinishedStream("fake", "1");
+        Assert.NotNull(seek);
+        await seek!.Value.Stream.DisposeAsync();
+
+        await Task.Delay(1500); // no opens for longer than the margin: the raw file goes
+        Assert.Null(service.TryOpenFinishedStream("fake", "1"));
+    }
+
+    [Fact]
     public void TryOpenFinishedStream_WhenTheTrackWasNeverStreamed_ReturnsNull()
     {
         var service = CreateService();
@@ -656,6 +688,8 @@ public class BaseDownloadServiceStreamingTests : IDisposable
         public ConcurrentDictionary<string, Song> RequestedSongs { get; } = new();
         public bool ListingNamesEveryArtist { get; set; } = true;
         protected override bool AlbumListingNamesEveryArtist => ListingNamesEveryArtist;
+        public TimeSpan Margin { get; set; } = TimeSpan.FromMinutes(10);
+        protected override TimeSpan FinishedStreamMargin => Margin;
 
         protected override string ProviderName => "fake";
 
