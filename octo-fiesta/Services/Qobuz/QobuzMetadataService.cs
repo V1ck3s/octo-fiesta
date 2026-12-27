@@ -674,7 +674,7 @@ public class QobuzMetadataService : IMusicMetadataService
                 ? artistList[0]
                 : null;
 
-        var performerName = performer?.GetProperty("name").GetString() ?? "";
+        var performerName = ReadArtistName(performer) ?? "";
         var performerRawId = performer is { } performerForId ? GetIdAsString(performerForId.GetProperty("id")) : null;
         var performerArtistId = performerRawId != null ? $"ext-qobuz-artist-{performerRawId}" : null;
 
@@ -689,7 +689,7 @@ public class QobuzMetadataService : IMusicMetadataService
         // Get album artist
         var albumArtist = track.TryGetProperty("album", out var albumForArtist) &&
                           albumForArtist.TryGetProperty("artist", out var albumArtistEl)
-            ? albumArtistEl.GetProperty("name").GetString()
+            ? ReadArtistName(albumArtistEl)
             : performerName;
         
         return new Song
@@ -846,7 +846,7 @@ public class QobuzMetadataService : IMusicMetadataService
         }
         
         var artistName = album.TryGetProperty("artist", out var artist)
-            ? artist.GetProperty("name").GetString() ?? ""
+            ? ReadArtistName(artist) ?? ""
             : "";
         
         int? year = null;
@@ -886,6 +886,9 @@ public class QobuzMetadataService : IMusicMetadataService
         };
     }
 
+    // Qobuz can pad artist names with spaces, which prevents matching local library entries.
+    private static string? ReadArtistName(JsonElement? artist) => artist?.GetProperty("name").GetString()?.Trim();
+
     private Artist ParseQobuzArtist(JsonElement artist)
     {
         var externalId = GetIdAsString(artist.GetProperty("id"));
@@ -893,7 +896,7 @@ public class QobuzMetadataService : IMusicMetadataService
         return new Artist
         {
             Id = $"ext-qobuz-artist-{externalId}",
-            Name = artist.GetProperty("name").GetString() ?? "",
+            Name = ReadArtistName(artist) ?? "",
             ImageUrl = GetArtistImageUrl(artist),
             AlbumCount = artist.TryGetProperty("albums_count", out var albumsCount)
                 ? albumsCount.GetInt32()

@@ -441,6 +441,39 @@ public class QobuzMetadataServiceTests
     
     #endregion
     
+    #region SearchAllAsync Tests
+
+    [Fact]
+    public async Task SearchAllAsync_TrimsArtistNamesWithoutChangingInternalSpaces()
+    {
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {
+                        "artists": {"items": [{"id": 1, "name": "The  Band "}]},
+                        "albums": {"items": [{"id": 2, "title": "Album", "artist": {"id": 1, "name": " The  Band "}}]},
+                        "tracks": {"items": [{
+                            "id": 3, "title": "Track", "performer": {"id": 4, "name": " Guest "},
+                            "album": {"id": 2, "title": "Album", "artist": {"id": 1, "name": "The  Band "}}
+                        }]}
+                    }
+                    """)
+            });
+
+        var result = await _service.SearchAllAsync("The  Band");
+
+        Assert.Equal("The  Band", Assert.Single(result.Artists).Name);
+        Assert.Equal("The  Band", Assert.Single(result.Albums).Artist);
+        var song = Assert.Single(result.Songs);
+        Assert.Equal("The  Band", song.AlbumArtist);
+        Assert.Equal("Guest", song.Artist);
+        Assert.Equal("Guest", Assert.Single(song.Artists).Name);
+    }
+
+    #endregion
+
     #region SearchSongsAsync Tests
     
     [Fact]
