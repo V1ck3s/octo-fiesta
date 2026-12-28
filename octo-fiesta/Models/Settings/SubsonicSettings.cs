@@ -147,7 +147,10 @@ public enum MusicService
     /// <summary>
     /// YouTube Music, without an account
     /// </summary>
-    YouTubeMusic
+    YouTubeMusic,
+
+    /// <summary>A self-hosted catalog serving the Bridge API (docs/bridge-provider.md).</summary>
+    Bridge
 }
 
 public class SubsonicSettings
@@ -230,7 +233,7 @@ public class SubsonicSettings
     /// <summary>
     /// Music service to use (default: YouTubeMusic)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic"
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic", "Bridge"
     /// </summary>
     public MusicService MusicService { get; set; } = MusicService.YouTubeMusic;
     
