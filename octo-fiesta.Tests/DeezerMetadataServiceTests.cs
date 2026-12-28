@@ -263,6 +263,28 @@ public class DeezerMetadataServiceTests
         Assert.Equal("Test Song", result.Title);
     }
 
+    [Theory]
+    [InlineData("single")]
+    [InlineData("ep")]
+    public async Task GetSongAsync_UsesReleaseTypeFromFullAlbum(string releaseType)
+    {
+        // The abbreviated album on a track only identifies the object as an album.
+        var track = new
+        {
+            id = 123456,
+            title = "Test Song",
+            artist = new { id = 789, name = "Test Artist" },
+            album = new { id = 456, title = "Test Release", type = "album" }
+        };
+        var album = new { id = 456, record_type = releaseType };
+        SetupSequentialHttpResponses(JsonSerializer.Serialize(track), JsonSerializer.Serialize(album));
+
+        var result = await _service.GetSongAsync("deezer", "123456");
+
+        Assert.NotNull(result);
+        Assert.Equal(releaseType, result.ReleaseType);
+    }
+
     [Fact]
     public async Task GetSongAsync_WithNonDeezerProvider_ReturnsNull()
     {
