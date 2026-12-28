@@ -20,7 +20,7 @@ public partial class LocalLibraryService
 
     private async Task<(bool Available, string? Id)> LookupNavidromeTrackAsync(string? localPath)
     {
-        if (!_subsonicSettings.NavidromeExactTrackLookup ||
+        if (!_subsonicSettings.NavidromeEnhancedIndexing ||
             string.IsNullOrWhiteSpace(_subsonicSettings.NavidromeApiToken) ||
             LibraryRelativePath(localPath) is not { } path)
             return (false, null);

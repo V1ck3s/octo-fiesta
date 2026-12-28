@@ -19,7 +19,7 @@ public class NavidromeScanTests : IDisposable
         Url = "http://localhost:4533",
         AdminUsername = "scanner",
         AdminPassword = "test",
-        NavidromeTargetedScan = true,
+        NavidromeEnhancedIndexing = true,
         NavidromeLibraryId = 7
     };
 
@@ -128,9 +128,10 @@ public class NavidromeScanTests : IDisposable
     }
 
     [Fact]
-    public async Task DisabledTargetingKeepsTheOriginalRequest()
+    public async Task DisabledEnhancedIndexingKeepsTheOriginalRequest()
     {
-        _settings.NavidromeTargetedScan = false;
+        _settings.NavidromeEnhancedIndexing = new SubsonicSettings().NavidromeEnhancedIndexing;
+        _settings.NavidromeApiToken = "unused";
         Assert.True(await Service().TriggerLibraryScanAsync(Local("Album/01.flac")));
         Assert.Empty(Targets(Assert.Single(Scans)));
     }

@@ -21,7 +21,7 @@ public class NavidromeLookupTests : IDisposable
     private readonly SubsonicSettings _settings = new()
     {
         Url = "https://library.example/music/",
-        NavidromeExactTrackLookup = true,
+        NavidromeEnhancedIndexing = true,
         NavidromeLibraryId = 7,
         NavidromeApiToken = Token
     };
@@ -100,7 +100,7 @@ public class NavidromeLookupTests : IDisposable
     [InlineData(true, true, true)]
     public async Task SkipsApiWhenDisabledUnconfiguredOrOutsideLibrary(bool enabled, bool hasToken, bool outside)
     {
-        _settings.NavidromeExactTrackLookup = enabled;
+        _settings.NavidromeEnhancedIndexing = enabled;
         if (!hasToken) _settings.NavidromeApiToken = null;
         var service = await CreateService(outside);
 

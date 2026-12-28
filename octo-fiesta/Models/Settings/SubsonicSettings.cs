@@ -310,8 +310,7 @@ public class SubsonicSettings
     public bool DisableLibraryScan { get; set; } = false;
 
     // Optional Navidrome integration for a download root shared with one library.
-    public bool NavidromeTargetedScan { get; set; }
-    public bool NavidromeExactTrackLookup { get; set; }
+    public bool NavidromeEnhancedIndexing { get; set; }
     public int NavidromeLibraryId { get; set; } = 1;
     public string? NavidromeApiToken { get; set; }
 

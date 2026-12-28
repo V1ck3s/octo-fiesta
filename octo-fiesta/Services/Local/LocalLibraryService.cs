@@ -533,7 +533,7 @@ public partial class LocalLibraryService : ILocalLibraryService
             return localId;
         }
 
-        if (_subsonicSettings.NavidromeTargetedScan)
+        if (_subsonicSettings.NavidromeEnhancedIndexing)
         {
             var path = await GetLocalPathForExternalSongAsync(externalProvider, externalId);
             await TriggerLibraryScanAsync(path).WaitAsync(cancellationToken);
@@ -1018,7 +1018,7 @@ public partial class LocalLibraryService : ILocalLibraryService
             return false;
         }
         
-        if (_subsonicSettings.NavidromeTargetedScan)
+        if (_subsonicSettings.NavidromeEnhancedIndexing)
             return await QueueNavidromeScanAsync(localPath, requestCredentials);
 
         // Debounce: avoid triggering too many successive scans
