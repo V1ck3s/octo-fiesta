@@ -116,10 +116,23 @@ public partial class SubsonicController : ControllerBase
             }
         }
 
+        // Provider searches only return the first page. Each category has its own
+        // offset, so a client can still ask for albums while paging through songs.
+        int ProviderLimit(string category)
+        {
+            if (int.TryParse(parameters.GetValueOrDefault(category + "Offset"), out var offset) && offset > 0)
+                return 0;
+            return int.TryParse(parameters.GetValueOrDefault(category + "Count"), out var count) ? Math.Max(0, count) : 20;
+        }
+
+        var songLimit = ProviderLimit("song");
+        var albumLimit = ProviderLimit("album");
+        var artistLimit = ProviderLimit("artist");
+
         // A barcode (UPC/EAN) query asks for the one album carrying it, e.g. a client
         // resolving a MusicBrainz release; a text search on the digits would only add noise.
         // When the provider can't resolve it, fall through to the regular search.
-        if (BarcodeHelper.IsBarcode(cleanQuery))
+        if (albumLimit > 0 && BarcodeHelper.IsBarcode(cleanQuery))
         {
             Album? barcodeAlbum = null;
             try
@@ -142,7 +155,7 @@ public partial class SubsonicController : ControllerBase
 
         // A pasted playlist link asks for that playlist alone, which a text search may never find.
         // A link the provider does not recognize falls through to the regular search.
-        if (_subsonicSettings.EnableExternalPlaylists
+        if (albumLimit > 0 && _subsonicSettings.EnableExternalPlaylists
             && Uri.TryCreate(cleanQuery, UriKind.Absolute, out var link)
             && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp))
         {
@@ -164,23 +177,28 @@ public partial class SubsonicController : ControllerBase
         }
 
         var subsonicTask = _proxyService.RelaySafeAsync("rest/search3", parameters);
-        var externalTask = _metadataService.SearchAllAsync(
-            cleanQuery,
-            int.TryParse(parameters.GetValueOrDefault("songCount", "20"), out var sc) ? sc : 20,
-            int.TryParse(parameters.GetValueOrDefault("albumCount", "20"), out var ac) ? ac : 20,
-            int.TryParse(parameters.GetValueOrDefault("artistCount", "20"), out var arc) ? arc : 20
-        );
-        
+        var externalTask = songLimit > 0 || albumLimit > 0 || artistLimit > 0
+            ? _metadataService.SearchAllAsync(cleanQuery, songLimit, albumLimit, artistLimit)
+            : Task.FromResult(new SearchResult());
+
         // Playlists are merged into the album section (search3 has no playlist field),
         // so the limit is capped low to avoid masking real albums.
-        Task<List<ExternalPlaylist>> playlistTask = _subsonicSettings.EnableExternalPlaylists
-            ? _metadataService.SearchPlaylistsAsync(cleanQuery, Math.Min(ac, 5))
+        Task<List<ExternalPlaylist>> playlistTask = albumLimit > 0 && _subsonicSettings.EnableExternalPlaylists
+            ? _metadataService.SearchPlaylistsAsync(cleanQuery, Math.Min(albumLimit, 5))
             : Task.FromResult(new List<ExternalPlaylist>());
 
         await Task.WhenAll(subsonicTask, externalTask, playlistTask);
 
         var subsonicResult = await subsonicTask;
-        var externalResult = await externalTask;
+        // Combined provider searches may still include categories with a zero limit.
+        // Leave the cached response intact for other requests.
+        var found = await externalTask;
+        var externalResult = new SearchResult
+        {
+            Songs = songLimit > 0 ? found.Songs : [],
+            Albums = albumLimit > 0 ? found.Albums : [],
+            Artists = artistLimit > 0 ? found.Artists : []
+        };
         // A provider that pads playlist search rather than returning nothing puts
         // unrelated entries in the album section. Keep only what answers the query.
         var playlistResult = PlaylistRelevanceFilter.Apply(cleanQuery, await playlistTask);
