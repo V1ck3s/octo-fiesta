@@ -2434,12 +2434,24 @@ public partial class SubsonicController : ControllerBase
             
             if (result.StatusCode >= 400)
             {
+                if (result.StatusCode == StatusCodes.Status416RangeNotSatisfiable &&
+                    result.Headers.TryGetValue("Content-Range", out var range))
+                {
+                    Response.Headers.ContentRange = range;
+                }
                 return StatusCode(result.StatusCode);
             }
 
             foreach (var header in result.Headers)
             {
                 Response.Headers[header.Key] = header.Value;
+            }
+
+            // The upstream server already applied the range. Do not send the slice as a whole file.
+            if (result.StatusCode == StatusCodes.Status206PartialContent)
+            {
+                Response.StatusCode = result.StatusCode;
+                return File(result.Body, result.ContentType ?? "application/octet-stream");
             }
 
             var contentType = result.ContentType ?? "application/xml; charset=utf-8";
