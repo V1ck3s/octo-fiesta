@@ -902,7 +902,7 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
                 {
                     try
                     {
-                        await LocalLibraryService.TriggerLibraryScanAsync();
+                        await LocalLibraryService.TriggerLibraryScanAsync(localPath);
                     }
                     catch (Exception ex)
                     {
