@@ -219,6 +219,37 @@ public class SubsonicModelMapperTests
         Assert.Equal("navidrome-real-id", only["id"]);
     }
 
+    [Theory]
+    [InlineData(true, "Signal", "Signal (feat. Guest)")]
+    [InlineData(false, "Signal [ft. Guest]", "Signal")]
+    [InlineData(true, "Signal - Edit", "Signal (Edit)")]
+    [InlineData(false, "Signal (Edit)", "Signal - Edit")]
+    public void MergeSearchResults_PrefersLocalTrackWhenTitleLabelsDiffer(bool json, string localTitle, string providerTitle)
+    {
+        object local = json
+            ? new Dictionary<string, object> { ["title"] = localTitle, ["artist"] = "Example" }
+            : new XElement("song", new XAttribute("title", localTitle), new XAttribute("artist", "Example"));
+        var external = new SearchResult { Songs = [new Song { Title = providerTitle, Artist = "Example" }] };
+
+        var (songs, _, _) = _mapper.MergeSearchResults([local], [], [], external, [], json);
+
+        Assert.Same(local, Assert.Single(songs));
+    }
+
+    [Theory]
+    [InlineData("Signal (Live)", "Example")]
+    [InlineData("Signal (Remastered 2024)", "Example")]
+    [InlineData("Signal (feat. Guest)", "Other")]
+    public void MergeSearchResults_KeepsDifferentVersionsAndArtists(string title, string artist)
+    {
+        var local = new Dictionary<string, object> { ["title"] = "Signal", ["artist"] = "Example" };
+        var external = new SearchResult { Songs = [new Song { Title = title, Artist = artist }] };
+
+        var (songs, _, _) = _mapper.MergeSearchResults([local], [], [], external, [], true);
+
+        Assert.Equal(2, songs.Count);
+    }
+
     [Fact]
     public void MergeSearchResults_Json_CaseInsensitiveDeduplication()
     {
