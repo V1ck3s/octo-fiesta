@@ -75,7 +75,9 @@ public class SubsonicControllerGetAlbumTests
     private static SubsonicController CreateController(
         Mock<IMusicMetadataService> metadataServiceMock,
         bool asXml,
-        string? navidromeJson = null)
+        string? navidromeJson = null,
+        Mock<ILocalLibraryService>? library = null,
+        Func<HttpRequestMessage, HttpResponseMessage>? relay = null)
     {
         var responseBuilder = new SubsonicResponseBuilder();
         var settings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533" });
@@ -87,7 +89,7 @@ public class SubsonicControllerGetAlbumTests
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) => relay?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
                     asXml ? NavidromeAlbumXml : navidromeJson ?? NavidromeAlbumJson,
@@ -112,7 +114,7 @@ public class SubsonicControllerGetAlbumTests
         var controller = new SubsonicController(
             settings,
             metadataServiceMock.Object,
-            localLibraryServiceMock.Object,
+            (library ?? localLibraryServiceMock).Object,
             new Mock<IDownloadService>().Object,
             new SubsonicRequestParser(),
             responseBuilder,
@@ -128,6 +130,89 @@ public class SubsonicControllerGetAlbumTests
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
         return controller;
+    }
+
+    [Theory]
+    [InlineData(false, "complete", 2)]
+    [InlineData(true, "complete", 2)]
+    [InlineData(false, "unmapped", 0)]
+    [InlineData(false, "stale", 2)]
+    [InlineData(false, "year", 2)]
+    [InlineData(false, "partial", 2)]
+    [InlineData(false, "duplicate", 0)]
+    [InlineData(false, "edition", 2)]
+    [InlineData(true, "edition", 2)]
+    [InlineData(false, "hidden", 2)]
+    [InlineData(false, "malformed", 2)]
+    public async Task GetAlbum_ExternalId_ReturnsOnlyTheExactVisibleLibraryRelease(bool asXml, string scenario, int requests)
+    {
+        var metadata = CreateMetadataService();
+        var album = (await metadata.Object.GetAlbumAsync("deezer", "7"))!;
+        album.Year = 2021;
+        album.Songs[0].ExternalProvider = "deezer";
+        album.Songs[0].ExternalId = "1";
+        var library = new Mock<ILocalLibraryService>();
+        library.Setup(x => x.ParseExternalId("ext-deezer-album-7")).Returns((true, "deezer", "album", "7"));
+        library.Setup(x => x.GetMappingForExternalSongAsync("deezer", "1"))
+            .ReturnsAsync(new LocalSongMapping { LocalSubsonicId = "local-song-1" });
+        if (scenario != "unmapped")
+        {
+            var secondId = scenario switch { "stale" => "other", "duplicate" => "local-song-1", _ => "local-song-2" };
+            library.Setup(x => x.GetMappingForExternalSongAsync("deezer", "8"))
+                .ReturnsAsync(new LocalSongMapping { LocalSubsonicId = secondId });
+        }
+
+        var local = asXml
+            ? """
+              <subsonic-response status="ok" xmlns="http://subsonic.org/restapi">
+                <album id="local-album-1" name="Kammthaar" artist="Ultra Vomit" songCount="2">
+                  <song id="local-song-1" playCount="7"/><song id="local-song-2"/>
+                </album>
+              </subsonic-response>
+              """
+            : """
+              {"subsonic-response":{"status":"ok","album":{"id":"local-album-1","name":"Kammthaar",
+                "artist":"Ultra Vomit","year":2021,"songCount":2,"song":[{"id":"local-song-1","playCount":7},{"id":"local-song-2"}]}}}
+              """;
+        if (scenario == "partial") local = NavidromeAlbumJson;
+        if (scenario == "year") local = local.Replace("2021", "2024");
+        if (scenario == "edition") local = local.Replace("Kammthaar", "Kammthaar (Deluxe)");
+        if (scenario == "hidden") local = """{"subsonic-response":{"status":"failed","error":{"code":70}}}""";
+        if (scenario == "malformed") local = "not json";
+        var calls = new List<Uri>();
+        HttpResponseMessage Relay(HttpRequestMessage request)
+        {
+            calls.Add(request.RequestUri!);
+            var song = request.RequestUri!.AbsolutePath.EndsWith("/getSong");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(song
+                    ? """{"subsonic-response":{"status":"ok","song":{"albumId":"local-album-1"}}}"""
+                    : local, System.Text.Encoding.UTF8, song || !asXml ? "application/json" : "application/xml")
+            };
+        }
+
+        var controller = CreateController(metadata, asXml, library: library, relay: Relay);
+        controller.Request.QueryString = new QueryString("?id=ext-deezer-album-7&u=listener" + (asXml ? "" : "&f=json"));
+        var result = await controller.GetAlbum();
+
+        Assert.Equal(requests, calls.Count);
+        Assert.All(calls, uri => Assert.Contains("u=listener", uri.Query));
+        if (scenario == "complete")
+        {
+            Assert.Contains("id=local-song-1", calls[0].Query);
+            Assert.Contains("id=local-album-1", calls[1].Query);
+            Assert.Equal(local, System.Text.Encoding.UTF8.GetString(Assert.IsType<FileContentResult>(result).FileContents));
+        }
+        else if (asXml)
+        {
+            Assert.Contains("ext-deezer-album-7", Assert.IsType<ContentResult>(result).Content);
+        }
+        else
+        {
+            var json = JsonSerializer.SerializeToElement(Assert.IsType<JsonResult>(result).Value);
+            Assert.Equal(album.Id, json.GetProperty("subsonic-response").GetProperty("album").GetProperty("id").GetString());
+        }
     }
 
     [Fact]

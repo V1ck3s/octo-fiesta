@@ -938,7 +938,8 @@ public partial class SubsonicController : ControllerBase
                 return _responseBuilder.CreateError(format, 70, "Album not found");
             }
 
-            return _responseBuilder.CreateAlbumResponse(format, album);
+            return await TryGetSavedAlbumAsync(album, parameters, format)
+                ?? _responseBuilder.CreateAlbumResponse(format, album);
         }
 
         var navidromeResult = await _proxyService.RelaySafeAsync("rest/getAlbum", parameters);
@@ -1836,6 +1837,90 @@ public partial class SubsonicController : ControllerBase
                 _logger.LogError(ex, "Failed to star album {Provider}:{AlbumId}", provider, albumExternalId);
             }
         });
+    }
+
+    /// <summary>
+    /// A saved provider link can point at the library copy once every track has been indexed.
+    /// Check the mappings locally, then ask the current user's server for one song and its album.
+    /// A partial import, stale mapping or different edition leaves the provider page intact.
+    /// </summary>
+    private async Task<IActionResult?> TryGetSavedAlbumAsync(Album album, Dictionary<string, string> parameters, string format)
+    {
+        if (album.Songs.Count == 0 || (album.SongCount.HasValue && album.SongCount != album.Songs.Count) ||
+            string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(album.Artist))
+        {
+            return null;
+        }
+
+        try
+        {
+            var ids = new List<string>();
+            foreach (var track in album.Songs)
+            {
+                if (string.IsNullOrEmpty(track.ExternalProvider) || string.IsNullOrEmpty(track.ExternalId))
+                    return null;
+
+                var mapping = await _localLibraryService.GetMappingForExternalSongAsync(track.ExternalProvider, track.ExternalId);
+                if (string.IsNullOrEmpty(mapping?.LocalSubsonicId))
+                    return null;
+
+                ids.Add(mapping.LocalSubsonicId);
+            }
+
+            if (ids.Distinct().Count() != ids.Count)
+                return null;
+
+            var albumId = await GetLibraryAlbumIdAsync(ids[0], parameters);
+            if (string.IsNullOrEmpty(albumId))
+                return null;
+
+            var lookup = new Dictionary<string, string>(parameters) { ["id"] = albumId };
+            var result = await _proxyService.RelaySafeAsync("rest/getAlbum", lookup);
+            if (!result.Success || result.Body == null)
+                return null;
+
+            bool Matches(string? id, string? name, string? artist, int year, int count,
+                List<string> types, IEnumerable<string?> songs) =>
+                id == albumId && name != null && name.Equals(album.Title, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(artist, album.Artist, StringComparison.OrdinalIgnoreCase) &&
+                (year == 0 || album.Year is null or 0 || year == album.Year) &&
+                count == ids.Count && IsSameRelease(album, name, types) && songs.SequenceEqual(ids);
+
+            if (format == "json")
+            {
+                using var doc = JsonDocument.Parse(result.Body);
+                if (!doc.RootElement.TryGetProperty("subsonic-response", out var response) ||
+                    !response.TryGetProperty("status", out var status) || status.GetString() != "ok" ||
+                    !response.TryGetProperty("album", out var local) ||
+                    !local.TryGetProperty("song", out var songs) || songs.ValueKind != JsonValueKind.Array)
+                    return null;
+
+                static string? Read(JsonElement element, string key) =>
+                    element.TryGetProperty(key, out var value) ? value.GetString() : null;
+
+                if (!Matches(Read(local, "id"), Read(local, "name"), Read(local, "artist"),
+                        local.TryGetProperty("year", out var year) ? year.GetInt32() : 0,
+                        local.TryGetProperty("songCount", out var count) ? count.GetInt32() : 0,
+                        ReadReleaseTypes(local), songs.EnumerateArray().Select(song => Read(song, "id"))))
+                    return null;
+
+                return File(result.Body, "application/json");
+            }
+
+            var xml = ParseNavidromeXmlElement(Encoding.UTF8.GetString(result.Body), "album");
+            if (xml == null || !Matches(xml.Attribute("id")?.Value, xml.Attribute("name")?.Value,
+                    xml.Attribute("artist")?.Value, XmlAttributeInt(xml, "year"), XmlAttributeInt(xml, "songCount"),
+                    ChildElements(xml, "releaseTypes").Select(t => t.Value).ToList(),
+                    ChildElements(xml, "song").Select(song => song.Attribute("id")?.Value)))
+                return null;
+
+            return File(result.Body, "application/xml");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not verify the library copy of album {AlbumId}", album.Id);
+            return null;
+        }
     }
 
     private async Task<string?> GetLibraryAlbumIdAsync(string songId, Dictionary<string, string> parameters)
