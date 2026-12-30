@@ -218,6 +218,12 @@ public class DeezerMetadataService : IMusicMetadataService
                         song.Label = label.GetString();
                     }
                     
+                    if (albumData.TryGetProperty("record_type", out var recordType) &&
+                        recordType.ValueKind == JsonValueKind.String)
+                    {
+                        song.ReleaseType = recordType.GetString();
+                    }
+
                     // Cover art XL if not already set
                     if (string.IsNullOrEmpty(song.CoverArtUrlLarge))
                     {
