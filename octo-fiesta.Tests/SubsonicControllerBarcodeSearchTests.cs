@@ -24,7 +24,8 @@ public class SubsonicControllerBarcodeSearchTests
         Mock<ILocalLibraryService> localLibraryServiceMock,
         Mock<IMusicMetadataService> metadataServiceMock,
         string query,
-        out List<string> capturedProxyUrls)
+        out List<string> capturedProxyUrls,
+        string libraryResults = "{}")
     {
         var requestParser = new SubsonicRequestParser();
         var responseBuilder = new SubsonicResponseBuilder();
@@ -48,7 +49,7 @@ public class SubsonicControllerBarcodeSearchTests
             .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    "{\"subsonic-response\":{\"status\":\"ok\",\"searchResult3\":{}}}",
+                    "{\"subsonic-response\":{\"status\":\"ok\",\"searchResult3\":" + libraryResults + "}}",
                     System.Text.Encoding.UTF8,
                     "application/json")
             });
