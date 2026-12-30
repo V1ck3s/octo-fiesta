@@ -309,6 +309,11 @@ public class SubsonicSettings
     /// </summary>
     public bool DisableLibraryScan { get; set; } = false;
 
+    // Optional Navidrome integration for a download root shared with one library.
+    public bool NavidromeEnhancedIndexing { get; set; }
+    public int NavidromeLibraryId { get; set; } = 1;
+    public string? NavidromeApiToken { get; set; }
+
     /// <summary>
     /// Reverse proxies allowed to give the client address through X-Forwarded-For,
     /// as IP addresses or CIDR ranges separated by commas (default: none)

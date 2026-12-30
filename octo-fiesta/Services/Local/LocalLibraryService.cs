@@ -15,7 +15,7 @@ namespace octo_fiesta.Services.Local;
 /// Local library service implementation
 /// Uses a simple JSON file to store mappings (can be replaced with a database)
 /// </summary>
-public class LocalLibraryService : ILocalLibraryService
+public partial class LocalLibraryService : ILocalLibraryService
 {
     private readonly string _mappingFilePath;
     private readonly string _downloadDirectory;
@@ -340,6 +340,36 @@ public class LocalLibraryService : ILocalLibraryService
             mapping = null;
         }
 
+        // An exact miss means the saved file is not indexed yet. A metadata search
+        // could select a different release while the scan is still running.
+        var (available, matchedId) = await LookupNavidromeTrackAsync(mapping?.LocalPath);
+        if (!available)
+            matchedId = await ResolveByMetadataAsync(externalProvider, externalId, mapping);
+        if (matchedId == null || matchedId == mapping?.LocalSubsonicId)
+            return matchedId;
+
+        if (mapping != null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                if (mappings.TryGetValue(key, out var current) && ReferenceEquals(current, mapping))
+                {
+                    current.LocalSubsonicId = matchedId;
+                    await SaveMappingsAsync(mappings);
+                }
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        return matchedId;
+    }
+
+    private async Task<string?> ResolveByMetadataAsync(string externalProvider, string externalId, LocalSongMapping? mapping)
+    {
         // A retag gives the track a new id in Navidrome, so the cached one is checked first
         if (!string.IsNullOrEmpty(mapping?.LocalSubsonicId))
         {
@@ -353,43 +383,12 @@ public class LocalLibraryService : ILocalLibraryService
                 mapping.LocalSubsonicId, externalProvider, externalId);
         }
 
-        string? matchedId = null;
         foreach (var songElement in await FindLibraryMatchesAsync(externalProvider, externalId))
         {
-            var candidateId = songElement.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
-            if (!string.IsNullOrEmpty(candidateId))
-            {
-                matchedId = candidateId;
-                break;
-            }
+            if (songElement.TryGetProperty("id", out var id) && !string.IsNullOrEmpty(id.ToString()))
+                return id.ToString();
         }
-
-        if (string.IsNullOrEmpty(matchedId))
-        {
-            return null;
-        }
-
-        // Cache the resolved id on our mapping so we don't search again next time.
-        if (mapping != null)
-        {
-            await _lock.WaitAsync();
-            try
-            {
-                if (mappings.TryGetValue(key, out var mappingToUpdate))
-                {
-                    mappingToUpdate.LocalSubsonicId = matchedId;
-                    await SaveMappingsAsync(mappings);
-                }
-            }
-            finally
-            {
-                _lock.Release();
-            }
-        }
-
-        _logger.LogInformation("Resolved local Subsonic ID {LocalId} for external song {Provider}:{ExternalId}",
-            matchedId, externalProvider, externalId);
-        return matchedId;
+        return null;
     }
 
     public async Task<LocalSongMapping?> GetMappingForLocalIdAsync(string localSubsonicId)
@@ -532,6 +531,13 @@ public class LocalLibraryService : ILocalLibraryService
         if (!string.IsNullOrEmpty(localId))
         {
             return localId;
+        }
+
+        if (_subsonicSettings.NavidromeEnhancedIndexing)
+        {
+            var path = await GetLocalPathForExternalSongAsync(externalProvider, externalId);
+            await TriggerLibraryScanAsync(path).WaitAsync(cancellationToken);
+            return await GetLocalIdForExternalSongAsync(externalProvider, externalId);
         }
 
         var now = DateTime.UtcNow;
@@ -996,7 +1002,7 @@ public class LocalLibraryService : ILocalLibraryService
         }
     }
 
-    public async Task<bool> TriggerLibraryScanAsync()
+    public async Task<bool> TriggerLibraryScanAsync(string? localPath = null)
     {
         if (_subsonicSettings.DisableLibraryScan)
         {
@@ -1012,6 +1018,9 @@ public class LocalLibraryService : ILocalLibraryService
             return false;
         }
         
+        if (_subsonicSettings.NavidromeEnhancedIndexing)
+            return await QueueNavidromeScanAsync(localPath, requestCredentials);
+
         // Debounce: avoid triggering too many successive scans
         var debounceRemaining = ScanDebounceInterval - (DateTime.UtcNow - _lastScanTrigger);
         if (debounceRemaining > TimeSpan.Zero)

@@ -83,7 +83,7 @@ public interface ILocalLibraryService
     /// <summary>
     /// Triggers a Subsonic library scan
     /// </summary>
-    Task<bool> TriggerLibraryScanAsync();
+    Task<bool> TriggerLibraryScanAsync(string? localPath = null);
     
     /// <summary>
     /// Gets the current scan status

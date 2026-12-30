@@ -267,7 +267,7 @@ public class BaseDownloadServiceAlbumUpgradeTests : IDisposable
             .Callback<string, string, string>((_, _, target) => mapping.UpgradeUnavailableFor = target)
             .Returns(Task.CompletedTask);
         localLibraryServiceMock
-            .Setup(x => x.TriggerLibraryScanAsync())
+            .Setup(x => x.TriggerLibraryScanAsync(It.IsAny<string?>()))
             .ReturnsAsync(true);
 
         var metadataServiceMock = new Mock<IMusicMetadataService>();

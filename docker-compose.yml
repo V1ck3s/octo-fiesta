@@ -57,6 +57,9 @@ services:
       # Disable triggering a library scan after a download completes (default: false)
       # Useful if your Subsonic server or an external automation already picks up new files
       - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN:-false}
+      - Subsonic__NavidromeEnhancedIndexing=${NAVIDROME_ENHANCED_INDEXING:-false}
+      - Subsonic__NavidromeLibraryId=${NAVIDROME_LIBRARY_ID:-1}
+      - Subsonic__NavidromeApiToken=${NAVIDROME_API_TOKEN:-}
       # Reverse proxies allowed to give the client address through X-Forwarded-For (default: none)
       - Subsonic__TrustedProxies=${TRUSTED_PROXIES:-}
       # Only Subsonic admins see and download music from the streaming provider (default: false)
