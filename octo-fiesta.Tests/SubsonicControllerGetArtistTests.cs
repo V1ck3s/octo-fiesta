@@ -21,7 +21,7 @@ public class SubsonicControllerGetArtistTests
 {
     private const string NavidromeArtistJson =
         "{\"subsonic-response\":{\"status\":\"ok\",\"artist\":{\"id\":\"local-artist-id\",\"name\":\"Genesis\",\"albumCount\":1,\"starred\":\"2026-12-12T10:00:00Z\"," +
-        "\"album\":[{\"id\":\"local-album-1\",\"name\":\"We Can't Dance\"}]}}}";
+        "\"album\":[{\"id\":\"local-album-1\",\"name\":\"We Can't Dance\",\"releaseTypes\":[\"single\"],\"playCount\":3,\"coverArt\":\"custom-cover\"}]}}}";
 
     private const string NavidromeArtistXml =
         "<subsonic-response status=\"ok\" version=\"1.16.1\" xmlns=\"http://subsonic.org/restapi\">" +
@@ -62,7 +62,7 @@ public class SubsonicControllerGetArtistTests
             .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
             {
                 var isSearch = request.RequestUri!.AbsolutePath.Contains("search3");
-                var isXml = navidromeXml && !isSearch;
+                var isXml = navidromeXml && !isSearch && !request.RequestUri.Query.Contains("f=json");
                 var body = isSearch
                     ? navidromeSearchJson ?? EmptyNavidromeSearchJson
                     : isXml ? NavidromeArtistXml : NavidromeArtistJson;
@@ -194,8 +194,39 @@ public class SubsonicControllerGetArtistTests
         Assert.Equal("local-album-1", albums[0].Id);
         Assert.Equal("ext-deezer-album-22", albums[1].Id);
 
+        var owned = GetArtistElement(result).GetProperty("album")[0];
+        Assert.Equal("single", owned.GetProperty("releaseTypes")[0].GetString());
+        Assert.Equal(3, owned.GetProperty("playCount").GetInt32());
+        Assert.Equal("custom-cover", owned.GetProperty("coverArt").GetString());
+        Assert.False(owned.GetProperty("isExternal").GetBoolean());
+
         // Starring an external artist stars the library one, so its page shows the star
         Assert.Equal("2026-12-12T10:00:00Z", GetArtistElement(result).GetProperty("starred").GetString());
+    }
+
+    [Fact]
+    public async Task GetArtist_WhenExternalArtistExistsLocally_PreservesOwnedAlbumXml()
+    {
+        var metadata = new Mock<IMusicMetadataService>();
+        metadata.Setup(x => x.GetArtistAsync("deezer", "42"))
+            .ReturnsAsync(new Artist { Id = "ext-deezer-artist-42", Name = "Genesis" });
+        metadata.Setup(x => x.GetArtistAlbumsAsync("deezer", "42"))
+            .ReturnsAsync(new List<Album>
+            {
+                new Album { Id = "ext-deezer-album-21", Title = "We Can't Dance" },
+                new Album { Id = "ext-deezer-album-22", Title = "Invisible Touch" }
+            });
+        var controller = CreateController(metadata, "ext-deezer-artist-42", (true, "deezer", "42"),
+            NavidromeSearchArtistJson, navidromeXml: true);
+
+        var result = Assert.IsType<ContentResult>(await controller.GetArtist());
+        var artist = XDocument.Parse(result.Content!).Root!.Elements().Single();
+        var albums = artist.Elements().Where(e => e.Name.LocalName == "album").ToList();
+
+        Assert.Equal("2", artist.Attribute("albumCount")?.Value);
+        Assert.Equal(new[] { "local-album-1", "ext-deezer-album-22" }, albums.Select(a => a.Attribute("id")?.Value));
+        Assert.Equal("3", albums[0].Attribute("playCount")?.Value);
+        Assert.Equal("false", albums[0].Attribute("isExternal")?.Value);
     }
 
     [Fact]

@@ -511,7 +511,7 @@ public partial class SubsonicController : ControllerBase
 
             // The library can hold albums the provider does not list, and a client that
             // navigated here from an external track would otherwise never see them.
-            var (ownedAlbums, starred) = await GetLocalArtistAlbumsAsync(artist.Name, parameters);
+            var (ownedAlbums, starred) = await GetLocalArtistAlbumsAsync(artist.Name, parameters, format);
             artist.Starred = starred;
             if (ownedAlbums.Count > 0)
             {
@@ -519,12 +519,11 @@ public partial class SubsonicController : ControllerBase
                     .Select(a => StringNormalizer.CreateComparisonKey(a.Title))
                     .ToHashSet();
 
-                albums = ownedAlbums
-                    .Concat(albums.Where(a => !ownedTitles.Contains(StringNormalizer.CreateComparisonKey(a.Title))))
-                    .ToList();
+                albums = albums.Where(a => !ownedTitles.Contains(StringNormalizer.CreateComparisonKey(a.Title))).ToList();
             }
 
-            return _responseBuilder.CreateArtistResponse(format, artist, albums);
+            return _responseBuilder.CreateArtistResponse(format, artist, albums,
+                ownedAlbums.Select(a => a.Data).ToList());
         }
 
         var navidromeResult = await _proxyService.RelaySafeAsync("rest/getArtist", parameters);
@@ -1179,13 +1178,16 @@ public partial class SubsonicController : ControllerBase
     private static int XmlAttributeInt(XElement element, string name)
         => int.TryParse(element.Attribute(name)?.Value, out var value) ? value : 0;
 
+    private readonly record struct OwnedAlbum(string Title, object Data);
+
     /// <summary>
     /// Returns the albums the library owns for an artist, matched by name, and when the user
     /// starred that artist. Empty when the backing Subsonic server knows no artist under that name.
     /// </summary>
-    private async Task<(List<Album> Albums, string? Starred)> GetLocalArtistAlbumsAsync(string artistName, Dictionary<string, string> parameters)
+    private async Task<(List<OwnedAlbum> Albums, string? Starred)> GetLocalArtistAlbumsAsync(
+        string artistName, Dictionary<string, string> parameters, string format)
     {
-        var albums = new List<Album>();
+        var albums = new List<OwnedAlbum>();
         string? starred = null;
 
         if (string.IsNullOrWhiteSpace(artistName))
@@ -1201,11 +1203,28 @@ public partial class SubsonicController : ControllerBase
 
         var artistParameters = BuildJsonRelayParameters(parameters);
         artistParameters["id"] = localArtistId;
+        // Keep the original album payload. Rebuilding it from the provider model loses
+        // library metadata such as release types, play counts and the cover art ID.
+        artistParameters["f"] = format == "json" ? "json" : "xml";
 
         var result = await _proxyService.RelaySafeAsync("rest/getArtist", artistParameters);
         if (!result.Success || result.Body == null)
         {
             return (albums, starred);
+        }
+
+        if (format != "json")
+        {
+            var artist = ParseNavidromeXmlElement(Encoding.UTF8.GetString(result.Body), "artist");
+            foreach (var album in ChildElements(artist, "album"))
+            {
+                if (album.Attribute("id")?.Value is { Length: > 0 } &&
+                    album.Attribute("name")?.Value is { Length: > 0 } title)
+                {
+                    albums.Add(new OwnedAlbum(title, _responseBuilder.ConvertSubsonicXmlElement(album, "album")));
+                }
+            }
+            return (albums, artist?.Attribute("starred")?.Value);
         }
 
         try
@@ -1225,10 +1244,10 @@ public partial class SubsonicController : ControllerBase
             {
                 foreach (var albumElement in albumArray.EnumerateArray())
                 {
-                    var album = ParseLocalAlbum(albumElement);
-                    if (album != null)
+                    if (albumElement.TryGetProperty("id", out var id) && !string.IsNullOrEmpty(id.GetString()) &&
+                        albumElement.TryGetProperty("name", out var name) && name.GetString() is { Length: > 0 } title)
                     {
-                        albums.Add(album);
+                        albums.Add(new OwnedAlbum(title, _responseBuilder.ConvertSubsonicJsonElement(albumElement, true)));
                     }
                 }
             }
@@ -1307,29 +1326,6 @@ public partial class SubsonicController : ControllerBase
             _logger.LogDebug(ex, "Could not parse local artist search for {ArtistName}", artistName);
             return null;
         }
-    }
-
-    private static Album? ParseLocalAlbum(JsonElement element)
-    {
-        var id = element.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
-        var name = element.TryGetProperty("name", out var nameElement) ? nameElement.GetString() : null;
-
-        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name))
-        {
-            return null;
-        }
-
-        return new Album
-        {
-            Id = id,
-            Title = name,
-            Artist = element.TryGetProperty("artist", out var artistElement) ? artistElement.GetString() ?? "" : "",
-            ArtistId = element.TryGetProperty("artistId", out var artistIdElement) ? artistIdElement.GetString() : null,
-            Year = element.TryGetProperty("year", out var yearElement) && yearElement.TryGetInt32(out var year) ? year : null,
-            SongCount = element.TryGetProperty("songCount", out var countElement) && countElement.TryGetInt32(out var count) ? count : null,
-            Genre = element.TryGetProperty("genre", out var genreElement) ? genreElement.GetString() : null,
-            IsLocal = true
-        };
     }
 
     /// <summary>

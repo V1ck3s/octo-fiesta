@@ -383,8 +383,10 @@ public class SubsonicResponseBuilder
     /// <summary>
     /// Creates a Subsonic response containing an artist with albums.
     /// </summary>
-    public IActionResult CreateArtistResponse(string format, Artist artist, List<Album> albums)
+    public IActionResult CreateArtistResponse(string format, Artist artist, List<Album> albums,
+        IReadOnlyList<object>? ownedAlbums = null)
     {
+        ownedAlbums ??= [];
         if (format == "json")
         {
             var artistJson = new Dictionary<string, object?>
@@ -392,9 +394,9 @@ public class SubsonicResponseBuilder
                 ["id"] = artist.Id,
                 ["name"] = artist.Name,
                 ["coverArt"] = artist.Id,
-                ["albumCount"] = albums.Count,
+                ["albumCount"] = ownedAlbums.Count + albums.Count,
                 ["artistImageUrl"] = artist.ImageUrl,
-                ["album"] = albums.Select(a => ConvertAlbumToJson(a)).ToList()
+                ["album"] = ownedAlbums.Concat(albums.Select(ConvertAlbumToJson)).ToList()
             };
             if (artist.Starred != null)
             {
@@ -418,8 +420,9 @@ public class SubsonicResponseBuilder
                     new XAttribute("id", artist.Id),
                     new XAttribute("name", artist.Name),
                     new XAttribute("coverArt", artist.Id),
-                    new XAttribute("albumCount", albums.Count),
+                    new XAttribute("albumCount", ownedAlbums.Count + albums.Count),
                     artist.Starred == null ? null : new XAttribute("starred", artist.Starred),
+                    ownedAlbums,
                     albums.Select(a => ConvertAlbumToXml(a, ns))
                 )
             )
