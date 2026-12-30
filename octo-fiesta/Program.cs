@@ -6,6 +6,7 @@ using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
 using octo_fiesta.Services.AppleMusic;
 using octo_fiesta.Services.YouTubeMusic;
+using octo_fiesta.Services.Bridge;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
 using octo_fiesta.Services.Validation;
@@ -166,6 +167,19 @@ else if (musicService == MusicService.AppleMusic)
     builder.Services.AddSingleton<AlacarteClient>();
     builder.Services.AddSingleton<IMusicMetadataService, AppleMusicMetadataService>();
     builder.Services.AddSingleton<IDownloadService, AppleMusicDownloadService>();
+}
+else if (musicService == MusicService.Bridge)
+{
+    if (enableExternalPlaylists)
+    {
+        builder.Services.AddSingleton<PlaylistSyncService>();
+    }
+    builder.Services.Configure<BridgeSettings>(builder.Configuration.GetSection("Bridge"));
+    builder.Services.AddHttpClient(BridgeClient.HttpClientName, BridgeClient.ConfigureClient);
+    builder.Services.AddSingleton<BridgeClient>();
+    builder.Services.AddSingleton<IMusicMetadataService, BridgeMetadataService>();
+    builder.Services.AddSingleton<IDownloadService, BridgeDownloadService>();
+    builder.Services.AddSingleton<IStartupValidator, BridgeStartupValidator>();
 }
 else if (musicService == MusicService.YouTubeMusic)
 {
