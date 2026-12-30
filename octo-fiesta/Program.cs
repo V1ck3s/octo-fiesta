@@ -242,7 +242,7 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin()
             .AllowAnyMethod()
             .AllowAnyHeader()
-            .WithExposedHeaders("X-Content-Duration", "X-Total-Count", "X-Nd-Authorization");
+            .WithExposedHeaders("Content-Range", "X-Content-Duration", "X-Total-Count", "X-Nd-Authorization");
     });
 });
 

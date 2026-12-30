@@ -125,7 +125,8 @@ public class SubsonicProxyService
         foreach (var header in response.Headers.Concat(response.Content.Headers))
         {
             if (ExcludedResponseHeaders.Contains(header.Key) ||
-                header.Key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase) ||
+                (header.Key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase) &&
+                 !header.Key.Equals("Content-Range", StringComparison.OrdinalIgnoreCase)) ||
                 header.Key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
