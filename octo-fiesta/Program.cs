@@ -258,6 +258,9 @@ if (!string.IsNullOrWhiteSpace(trustedProxies))
 // Enable request body buffering FIRST to allow multiple reads (for proxy forwarding)
 app.UseRequestBodyBuffering();
 
+// Browsers send CORS preflights without Subsonic credentials.
+app.UseCors();
+
 // Validate Subsonic authentication BEFORE any endpoint processing
 // This prevents unauthenticated access to external resources
 app.UseSubsonicAuthentication();
@@ -273,8 +276,6 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseAuthorization();
-
-app.UseCors();
 
 app.MapControllers();
 
