@@ -119,7 +119,7 @@ public class SubsonicModelMapper
     }
 
     private static string SongKey(string? title, string? artist)
-        => Common.StringNormalizer.CreateComparisonKey(title) + "\u0001" + Common.StringNormalizer.CreateComparisonKey(artist);
+        => Common.TrackMatcher.CreateTrackKey(title) + "\u0001" + Common.StringNormalizer.CreateComparisonKey(artist);
 
     private (List<object> MergedSongs, List<object> MergedAlbums, List<object> MergedArtists) MergeSearchResultsJson(
         List<object> localSongs,
