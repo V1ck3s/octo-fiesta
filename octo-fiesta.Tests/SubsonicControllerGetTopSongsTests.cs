@@ -32,6 +32,7 @@ public class SubsonicControllerGetTopSongsTests
     private readonly SubsonicResponseBuilder _responseBuilder;
     private readonly SubsonicModelMapper _modelMapper;
     private readonly IOptions<SubsonicSettings> _settings;
+    private readonly List<Uri> _sentToNavidrome = new();
 
     public SubsonicControllerGetTopSongsTests()
     {
@@ -55,6 +56,11 @@ public class SubsonicControllerGetTopSongsTests
     private SubsonicController CreateController(
         Dictionary<string, string> queryParams,
         HttpResponseMessage proxyResponse)
+        => CreateController(queryParams, _ => proxyResponse);
+
+    private SubsonicController CreateController(
+        Dictionary<string, string> queryParams,
+        Func<HttpRequestMessage, HttpResponseMessage> respond)
     {
         var mockHttpHandler = new Mock<HttpMessageHandler>();
         mockHttpHandler
@@ -63,7 +69,11 @@ public class SubsonicControllerGetTopSongsTests
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(proxyResponse);
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                _sentToNavidrome.Add(request.RequestUri!);
+                return respond(request);
+            });
 
         var httpClient = new HttpClient(mockHttpHandler.Object);
         var mockHttpClientFactory = new Mock<IHttpClientFactory>();
@@ -311,5 +321,118 @@ public class SubsonicControllerGetTopSongsTests
 
         Assert.Single(titles);
         Assert.Equal("Je Suis Venu Te Dire Que Je M'en Vais", titles[0]);
+    }
+
+    private static HttpResponseMessage Json(string body)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return response;
+    }
+
+    private static HttpResponseMessage NavidromeArtist(string id, string name) => Json(
+        "{\"subsonic-response\":{\"status\":\"ok\",\"version\":\"1.16.1\","
+        + $"\"artist\":{{\"id\":\"{id}\",\"name\":\"{name}\",\"album\":[]}}}}}}");
+
+    private Uri SentTo(string endpoint) =>
+        Assert.Single(_sentToNavidrome, u => u.AbsolutePath.EndsWith("/" + endpoint));
+
+    [Fact]
+    public async Task GetTopSongs_WithLocalArtistIdOnly_LooksUpTheNameAndRelaysTheId()
+    {
+        // Feishin with topSongsByArtistId sends only id + count.
+        _mockMetadataService
+            .Setup(x => x.SearchSongsAsync("Serge Gainsbourg", It.IsAny<int>()))
+            .ReturnsAsync(new List<Song> { External("La javanaise") });
+
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ar-123" }, { "count", "10" }, { "f", "json" } },
+            req => req.RequestUri!.AbsolutePath.EndsWith("/getArtist")
+                ? NavidromeArtist("ar-123", "Serge Gainsbourg")
+                : NavidromeTopSongs(("1", "Je Suis Venu Te Dire Que Je M'en Vais")));
+
+        var titles = TitlesOf(await controller.GetTopSongs());
+
+        Assert.Equal(new[] { "Je Suis Venu Te Dire Que Je M'en Vais", "La javanaise" }, titles);
+        var relayed = SentTo("getTopSongs").Query;
+        Assert.Contains("id=ar-123", relayed);
+        Assert.DoesNotContain("artist=", relayed);
+    }
+
+    [Fact]
+    public async Task GetTopSongs_WithLocalArtistIdNavidromeDoesNotKnow_StillRelaysWithoutProviderMerge()
+    {
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ar-404" }, { "f", "json" } },
+            req => req.RequestUri!.AbsolutePath.EndsWith("/getArtist")
+                ? Json("{\"subsonic-response\":{\"status\":\"failed\",\"error\":{\"code\":70,\"message\":\"not found\"}}}")
+                : NavidromeTopSongs());
+
+        var titles = TitlesOf(await controller.GetTopSongs());
+
+        Assert.Empty(titles);
+        _mockMetadataService.Verify(x => x.SearchSongsAsync(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetTopSongs_WithExternalArtistId_AsksNavidromeByNameNotByExtId()
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-artist-259"))
+            .Returns((true, "deezer", "artist", "259"));
+        _mockMetadataService
+            .Setup(x => x.GetArtistAsync("deezer", "259"))
+            .ReturnsAsync(new Artist { Id = "ext-deezer-artist-259", Name = "Serge Gainsbourg" });
+        _mockMetadataService
+            .Setup(x => x.SearchSongsAsync("Serge Gainsbourg", It.IsAny<int>()))
+            .ReturnsAsync(new List<Song> { External("Initials B.B.") });
+
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ext-deezer-artist-259" }, { "f", "json" } },
+            _ => NavidromeTopSongs(("1", "Je Suis Venu Te Dire Que Je M'en Vais")));
+
+        var titles = TitlesOf(await controller.GetTopSongs());
+
+        Assert.Contains("Initials B.B.", titles);
+        var relayed = Uri.UnescapeDataString(SentTo("getTopSongs").Query);
+        Assert.DoesNotContain("ext-", relayed);
+        Assert.Contains("artist=Serge Gainsbourg", relayed.Replace('+', ' '));
+    }
+
+    [Fact]
+    public async Task GetTopSongs_WithUnknownExternalArtistId_ReturnsError70()
+    {
+        _mockLocalLibraryService
+            .Setup(x => x.ParseExternalId("ext-deezer-artist-0"))
+            .Returns((true, "deezer", "artist", "0"));
+        _mockMetadataService
+            .Setup(x => x.GetArtistAsync("deezer", "0"))
+            .ReturnsAsync((Artist?)null);
+
+        var controller = CreateController(
+            new Dictionary<string, string> { { "id", "ext-deezer-artist-0" }, { "f", "json" } },
+            _ => NavidromeTopSongs());
+
+        var json = Assert.IsType<JsonResult>(await controller.GetTopSongs());
+        using var doc = JsonSerializer.SerializeToDocument(json.Value!);
+        Assert.Equal(70, doc.RootElement.GetProperty("subsonic-response").GetProperty("error").GetProperty("code").GetInt32());
+        Assert.Empty(_sentToNavidrome);
+    }
+
+    [Fact]
+    public async Task GetTopSongs_WithArtistName_DoesNotCallGetArtist()
+    {
+        _mockMetadataService
+            .Setup(x => x.SearchSongsAsync(It.IsAny<string>(), It.IsAny<int>()))
+            .ReturnsAsync(new List<Song>());
+
+        var controller = CreateController(
+            new Dictionary<string, string> { { "artist", "Serge Gainsbourg" }, { "f", "json" } },
+            _ => NavidromeTopSongs(("1", "Je Suis Venu Te Dire Que Je M'en Vais")));
+
+        await controller.GetTopSongs();
+
+        Assert.DoesNotContain(_sentToNavidrome, u => u.AbsolutePath.EndsWith("/getArtist"));
+        Assert.Contains("artist=Serge", SentTo("getTopSongs").Query);
     }
 }
