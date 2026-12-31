@@ -74,7 +74,7 @@ public class NetEaseDownloadService : BaseDownloadService
 
         var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         // The response stays undisposed while the stream is read; it ends with the stream
-        return new DownloadResult(stream, expectedType, quality)
+        return new DownloadResult(stream, "." + expectedType, quality)
         {
             ContentLength = response.Content.Headers.ContentLength ?? NetEaseParser.Long(item?["size"])
         };
