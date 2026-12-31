@@ -23,10 +23,12 @@ public class NetEaseMetadataService : IMusicMetadataService
     private const int MaxPlaylistTracks = 1000;
 
     private readonly NetEaseClient _client;
+    private readonly ILogger<NetEaseMetadataService> _logger;
 
-    public NetEaseMetadataService(NetEaseClient client)
+    public NetEaseMetadataService(NetEaseClient client, ILogger<NetEaseMetadataService> logger)
     {
         _client = client;
+        _logger = logger;
     }
 
     public async Task<List<Song>> SearchSongsAsync(string query, int limit = 20)
@@ -123,6 +125,12 @@ public class NetEaseMetadataService : IMusicMetadataService
 
         var tracks = playlist["tracks"] as JsonArray;
         var trackCount = NetEaseParser.Int(playlist["trackCount"]) ?? 0;
+        if (trackCount > MaxPlaylistTracks)
+        {
+            _logger.LogWarning("NetEase playlist {PlaylistId} holds {Count} tracks, keeping the first {Max}",
+                externalId, trackCount, MaxPlaylistTracks);
+        }
+
         if (tracks == null || tracks.Count < trackCount)
         {
             // The detail page lists fewer tracks than the playlist holds once it is long
