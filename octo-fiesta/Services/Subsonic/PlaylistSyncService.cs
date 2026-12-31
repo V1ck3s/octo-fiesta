@@ -20,6 +20,7 @@ public class PlaylistSyncService
     private readonly IMusicMetadataService? _yandexMetadataService;
     private readonly IMusicMetadataService? _appleMusicMetadataService;
     private readonly IMusicMetadataService? _youTubeMusicMetadataService;
+    private readonly IMusicMetadataService? _netEaseMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
     private readonly IConfiguration _configuration;
     private readonly SubsonicSettings _subsonicSettings;
@@ -52,6 +53,7 @@ public class PlaylistSyncService
         _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
         _appleMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("AppleMusic"));
         _youTubeMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("YouTubeMusic"));
+        _netEaseMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("NetEase"));
         
         _downloadServices = downloadServices;
         _configuration = configuration;
@@ -87,6 +89,7 @@ public class PlaylistSyncService
             "yandex" when _yandexMetadataService != null => _yandexMetadataService,
             "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
             "youtubemusic" when _youTubeMusicMetadataService != null => _youTubeMusicMetadataService,
+            "netease" when _netEaseMetadataService != null => _netEaseMetadataService,
             _ => null
         };
     }

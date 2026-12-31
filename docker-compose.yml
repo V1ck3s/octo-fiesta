@@ -23,7 +23,7 @@ services:
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
       # Admin Password to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD:-}
-      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic or YouTubeMusic (default: YouTubeMusic)
+      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic, YouTubeMusic or NetEase (default: YouTubeMusic)
       - Subsonic__MusicService=${MUSIC_SERVICE:-YouTubeMusic}
       # Storage mode: Permanent (saved to library), Cache (temporary, auto-cleanup)
       - Subsonic__StorageMode=${STORAGE_MODE:-Permanent}
@@ -156,6 +156,11 @@ services:
       # ===== YOUTUBE MUSIC SETTINGS =====
       # YouTube Music needs no account, songs are saved in AAC at 128 kbps
       - YouTubeMusic__DownloadPath=${YOUTUBE_MUSIC_DOWNLOAD_PATH:-}
+
+      # ===== NETEASE SETTINGS =====
+      # NetEase Cloud Music through ncm.squid.wtf, which needs no account
+      - NetEase__BaseUrl=${NETEASE_BASE_URL:-https://ncm.squid.wtf}
+      - NetEase__DownloadPath=${NETEASE_DOWNLOAD_PATH:-}
     volumes:
       - ${DOWNLOAD_PATH:-./downloads}:/app/downloads
       # Host folder backing a per-provider download path, one per provider you redirect.

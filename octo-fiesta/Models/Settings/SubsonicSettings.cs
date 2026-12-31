@@ -147,7 +147,12 @@ public enum MusicService
     /// <summary>
     /// YouTube Music, without an account
     /// </summary>
-    YouTubeMusic
+    YouTubeMusic,
+
+    /// <summary>
+    /// NetEase Cloud Music through ncm.squid.wtf, without an account
+    /// </summary>
+    NetEase
 }
 
 public class SubsonicSettings
@@ -230,7 +235,7 @@ public class SubsonicSettings
     /// <summary>
     /// Music service to use (default: YouTubeMusic)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic"
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic", "NetEase"
     /// </summary>
     public MusicService MusicService { get; set; } = MusicService.YouTubeMusic;
     
