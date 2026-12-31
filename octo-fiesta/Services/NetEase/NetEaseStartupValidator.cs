@@ -48,14 +48,19 @@ public class NetEaseStartupValidator : BaseStartupValidator
             }
             WriteStatus("Catalog", "REACHABLE", ConsoleColor.Green);
 
-            // Downloads ask for lossless first; tracks without one still have a 320 kbps file
-            var file = await client.SongUrlAsync(song.ExternalId, NetEaseClient.LosslessBitRate, cancellationToken)
-                       ?? await client.SongUrlAsync(song.ExternalId, NetEaseClient.Mp3BitRate, cancellationToken);
-            if (NetEaseParser.Str(file?["url"]) is null)
+            // Downloads ask for lossless first; tracks without one still have a 320 kbps file.
+            // An unavailable file is still an entry, with a null url.
+            if (!await HasFileAsync(NetEaseClient.LosslessBitRate) && !await HasFileAsync(NetEaseClient.Mp3BitRate))
             {
                 WriteStatus("Streams", "NONE", ConsoleColor.Red);
                 WriteDetail("The track it finds may be region-locked or VIP-only");
                 return ValidationResult.Failure("NONE", "NetEase resolves no audio file");
+            }
+
+            async Task<bool> HasFileAsync(int bitRate)
+            {
+                var file = await client.SongUrlAsync(song.ExternalId, bitRate, cancellationToken);
+                return NetEaseParser.Str(file?["url"]) is not null && file?["freeTrialInfo"] is null;
             }
             WriteStatus("Streams", "AVAILABLE", ConsoleColor.Green);
             return ValidationResult.Success("NetEase validation completed");

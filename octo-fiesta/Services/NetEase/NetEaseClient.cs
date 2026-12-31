@@ -43,7 +43,7 @@ public class NetEaseClient
     }
 
     public Task<JsonNode?> SearchAsync(string query, int type, int limit, CancellationToken cancellationToken = default) =>
-        GetAsync("search", cancellationToken,
+        GetAsync("cloudsearch", cancellationToken,
             ("keywords", query),
             ("type", type.ToString(CultureInfo.InvariantCulture)),
             ("limit", limit.ToString(CultureInfo.InvariantCulture)));
