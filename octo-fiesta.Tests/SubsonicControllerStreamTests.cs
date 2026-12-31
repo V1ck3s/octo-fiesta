@@ -178,4 +178,50 @@ public class SubsonicControllerStreamTests
             x => x.DownloadAndStreamAsync("deezer", "123", It.Is<CancellationToken>(t => t.IsCancellationRequested)),
             Times.Once);
     }
+
+    [Fact]
+    public async Task Stream_FinishedRawFileIsServedBeforeLibraryHandoff()
+    {
+        var localLibraryServiceMock = new Mock<ILocalLibraryService>();
+        localLibraryServiceMock.Setup(x => x.ParseSongId(It.IsAny<string>())).Returns((true, "deezer", "123"));
+        localLibraryServiceMock.Setup(x => x.GetLocalIdForExternalSongAsync("deezer", "123")).ReturnsAsync("local-1");
+
+        var downloadServiceMock = new Mock<IDownloadService>();
+        downloadServiceMock.Setup(x => x.TryOpenFinishedStream("deezer", "123"))
+            .Returns(((Stream)new MemoryStream([1, 2, 3]), "01 - Song.m4a"));
+
+        var hostLifetimeMock = new Mock<IHostApplicationLifetime>();
+        hostLifetimeMock.SetupGet(x => x.ApplicationStopping).Returns(CancellationToken.None);
+        var controller = CreateController(localLibraryServiceMock, downloadServiceMock, hostLifetimeMock.Object, CancellationToken.None);
+
+        var result = await controller.Stream();
+
+        // A client that started on the raw bytes keeps getting them: the tagged library copy has
+        // a different layout, so its seeks would land elsewhere.
+        var fileResult = Assert.IsType<FileStreamResult>(result);
+        Assert.Equal("audio/mp4", fileResult.ContentType);
+        Assert.True(fileResult.EnableRangeProcessing);
+        localLibraryServiceMock.Verify(x => x.GetLocalIdForExternalSongAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Stream_WithoutFinishedRawFile_RelaysOwnedSongToLibraryAsBefore()
+    {
+        var localLibraryServiceMock = new Mock<ILocalLibraryService>();
+        localLibraryServiceMock.Setup(x => x.ParseSongId(It.IsAny<string>())).Returns((true, "deezer", "123"));
+        localLibraryServiceMock.Setup(x => x.GetLocalIdForExternalSongAsync("deezer", "123")).ReturnsAsync("local-1");
+
+        var downloadServiceMock = new Mock<IDownloadService>();
+        downloadServiceMock.Setup(x => x.TryOpenFinishedStream(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(((Stream, string)?)null);
+
+        var hostLifetimeMock = new Mock<IHostApplicationLifetime>();
+        hostLifetimeMock.SetupGet(x => x.ApplicationStopping).Returns(CancellationToken.None);
+        var controller = CreateController(localLibraryServiceMock, downloadServiceMock, hostLifetimeMock.Object, CancellationToken.None);
+
+        await Record.ExceptionAsync(() => controller.Stream()); // the relay itself has no server here
+
+        localLibraryServiceMock.Verify(x => x.GetLocalIdForExternalSongAsync("deezer", "123"), Times.Once);
+        downloadServiceMock.Verify(x => x.DownloadAndStreamAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

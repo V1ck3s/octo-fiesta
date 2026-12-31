@@ -40,6 +40,14 @@ public interface IDownloadService
     Task<(Stream Stream, string FilePath)> DownloadAndStreamAsync(string externalProvider, string externalId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Opens the raw file of a finished download that was streamed, while it is still kept
+    /// (the track's length plus a margin). A client that started on those bytes must keep
+    /// getting them: the tagged library copy has a different layout, so its seeks would land
+    /// elsewhere. Returns null when no such file is kept.
+    /// </summary>
+    (Stream Stream, string FilePath)? TryOpenFinishedStream(string externalProvider, string externalId);
+
+    /// <summary>
     /// Re-downloads an already owned track at the configured target quality, detached from
     /// any request. Does nothing when the track is already at that quality or better.
     /// </summary>
