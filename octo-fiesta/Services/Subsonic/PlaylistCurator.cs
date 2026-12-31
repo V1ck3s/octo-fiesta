@@ -29,6 +29,7 @@ public static class PlaylistCurator
         "" => "🎵",
         "applemusic" => "🎵 Apple Music",
         "youtubemusic" => "🎵 YouTube Music",
+        "netease" => "🎵 NetEase",
         _ => $"🎵 {char.ToUpper(source[0])}{source[1..]}"
     };
 }

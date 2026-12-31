@@ -5,6 +5,7 @@ using octo_fiesta.Services.Qobuz;
 using octo_fiesta.Services.Tidal;
 using octo_fiesta.Services.Yandex;
 using octo_fiesta.Services.AppleMusic;
+using octo_fiesta.Services.NetEase;
 using octo_fiesta.Services.YouTubeMusic;
 using octo_fiesta.Services.Local;
 using octo_fiesta.Services.Lyrics;
@@ -49,6 +50,8 @@ builder.Services.Configure<YandexSettings>(
     builder.Configuration.GetSection("Yandex"));
 builder.Services.Configure<AppleMusicSettings>(
     builder.Configuration.GetSection("AppleMusic"));
+builder.Services.Configure<NetEaseSettings>(
+    builder.Configuration.GetSection("NetEase"));
 builder.Services.Configure<LyricsSettings>(
     builder.Configuration.GetSection("Lyrics"));
 
@@ -167,6 +170,16 @@ else if (musicService == MusicService.AppleMusic)
     builder.Services.AddSingleton<IMusicMetadataService, AppleMusicMetadataService>();
     builder.Services.AddSingleton<IDownloadService, AppleMusicDownloadService>();
 }
+else if (musicService == MusicService.NetEase)
+{
+    if (enableExternalPlaylists)
+    {
+        builder.Services.AddSingleton<PlaylistSyncService>();
+    }
+    builder.Services.AddSingleton<NetEaseClient>();
+    builder.Services.AddSingleton<IMusicMetadataService, NetEaseMetadataService>();
+    builder.Services.AddSingleton<IDownloadService, NetEaseDownloadService>();
+}
 else if (musicService == MusicService.YouTubeMusic)
 {
     if (enableExternalPlaylists)
@@ -220,6 +233,7 @@ builder.Services.AddSingleton<IStartupValidator, TidalStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, YandexStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, AppleMusicStartupValidator>();
 builder.Services.AddSingleton<IStartupValidator, YouTubeMusicStartupValidator>();
+builder.Services.AddSingleton<IStartupValidator, NetEaseStartupValidator>();
 
 // Configure custom HTTP clients for services
 builder.Services.AddHttpClient(TidalHttpClientConfiguration.AuthClientName, TidalHttpClientConfiguration.ConfigureApiClient);
@@ -228,6 +242,7 @@ builder.Services.AddHttpClient(TidalHttpClientConfiguration.HifiApiClientName, T
 builder.Services.AddHttpClient("Yandex", YandexHttpClientConfiguration.ConfigureClient);
 builder.Services.AddHttpClient(AlacarteClient.HttpClientName, AlacarteClient.ConfigureClient);
 builder.Services.AddHttpClient(YouTubeMusicClient.HttpClientName, YouTubeMusicClient.ConfigureClient);
+builder.Services.AddHttpClient(NetEaseClient.HttpClientName, NetEaseClient.ConfigureClient);
 
 // Register orchestrator as hosted service
 builder.Services.AddHostedService<StartupValidationOrchestrator>();
