@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using octo_fiesta.Models.Domain;
 using octo_fiesta.Models.Settings;
@@ -17,6 +18,11 @@ namespace octo_fiesta.Services.Local;
 /// </summary>
 public class LocalLibraryService : ILocalLibraryService
 {
+    // Provider names are plain words. Their IDs are letters, digits, '_' and '-', optionally
+    // joined by single '.' or ':' (Apple Music playlists, Yandex "track:album").
+    private static readonly Regex ProviderPattern = new(@"^[A-Za-z0-9]+\z", RegexOptions.Compiled);
+    private static readonly Regex ExternalIdPattern = new(@"^[A-Za-z0-9_-]+([.:][A-Za-z0-9_-]+)*\z", RegexOptions.Compiled);
+
     private readonly string _mappingFilePath;
     private readonly string _downloadDirectory;
     private readonly IReadOnlyList<string> _libraryRoots;
@@ -659,7 +665,9 @@ public class LocalLibraryService : ILocalLibraryService
             var provider = parts[1];
             var type = parts[2];
             var externalId = string.Join("-", parts.Skip(3)); // Handle IDs with dashes
-            return (true, provider, type, externalId);
+            return IsValidExternalId(provider, externalId)
+                ? (true, provider, type, externalId)
+                : (false, null, null, null);
         }
         
         // Legacy format: ext-{provider}-{id} (assumes "song" type for backward compatibility)
@@ -668,11 +676,16 @@ public class LocalLibraryService : ILocalLibraryService
         {
             var provider = parts[1];
             var externalId = string.Join("-", parts.Skip(2)); // Everything after provider is the ID
-            return (true, provider, "song", externalId);
+            return IsValidExternalId(provider, externalId)
+                ? (true, provider, "song", externalId)
+                : (false, null, null, null);
         }
         
         return (false, null, null, null);
     }
+
+    private static bool IsValidExternalId(string provider, string externalId) =>
+        ProviderPattern.IsMatch(provider) && ExternalIdPattern.IsMatch(externalId);
 
     private async Task<Dictionary<string, LocalSongMapping>> LoadMappingsAsync()
     {
