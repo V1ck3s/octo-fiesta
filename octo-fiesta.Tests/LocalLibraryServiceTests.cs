@@ -458,6 +458,39 @@ public class LocalLibraryServiceTests : IDisposable
         Assert.Equal(expectedExternalId, externalId);
     }
 
+    [Theory]
+    [InlineData("ext-yandex-song-123:456", "123:456")]
+    [InlineData("ext-applemusic-playlist-pl.u-abc", "pl.u-abc")]
+    [InlineData("ext-youtubemusic-song-a_B-9", "a_B-9")]
+    public void ParseExternalId_ProviderIdShapes_AreAccepted(string id, string expectedExternalId)
+    {
+        var (isExternal, _, _, externalId) = _service.ParseExternalId(id);
+
+        Assert.True(isExternal);
+        Assert.Equal(expectedExternalId, externalId);
+    }
+
+    [Theory]
+    [InlineData("ext-deezer-song-12/34")]
+    [InlineData("ext-deezer-song-12\\34")]
+    [InlineData("ext-deezer-song-12*")]
+    [InlineData("ext-deezer-song-12?")]
+    [InlineData("ext-deezer-song-12&34")]
+    [InlineData("ext-deezer-song-12#34")]
+    [InlineData("ext-deezer-song-12%34")]
+    [InlineData("ext-deezer-song-12 34")]
+    [InlineData("ext-deezer-song-123\n")]
+    [InlineData("ext-deezer-song-")]
+    [InlineData("ext-deezer-album-12/34")]
+    [InlineData("ext-deezer-12/34")]
+    [InlineData("ext-dee/zer-song-123")]
+    [InlineData("ext--song-123")]
+    public void ParseExternalId_MalformedId_ReturnsNotExternal(string id)
+    {
+        Assert.Equal((false, null, null, null), _service.ParseExternalId(id));
+        Assert.Equal((false, null, null), _service.ParseSongId(id));
+    }
+
     [Fact]
     public void SetSubsonicCredentials_StoresCredentialsOnFirstCall()
     {
